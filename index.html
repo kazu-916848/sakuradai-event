@@ -273,7 +273,8 @@ function startApply(eventId) {
 function showForm(err) {
   const d = state.draft, ev = d.event;
   let html = err ? errorBox(err) : "";
-  if (d.wait) html += `<div class="msg info">キャンセル待ちでのお申し込みになります。</div>`;
+  if (d.appId) html += `<div class="msg info">申込内容の変更です。参加者の追加・削除、氏名や区分の修正ができます。${d.wait ? "<br>キャンセル待ちの順番は変わりません。" : ""}</div>`;
+  else if (d.wait) html += `<div class="msg info">キャンセル待ちでのお申し込みになります。</div>`;
   html += `<div class="card"><h2>${esc(ev.name)}</h2>${eventInfo(ev)}</div>
   <div class="card">
     <h2>代表者</h2>
@@ -293,7 +294,7 @@ function showForm(err) {
     <textarea id="f-note" placeholder="連絡事項があればご記入ください">${esc(d.note)}</textarea>
   </div>
   <button class="primary" id="to-confirm">入力内容を確認する</button>
-  <button class="link" id="back">← イベント一覧に戻る</button>`;
+  <button class="link" id="back">← ${d.appId ? "わたしの申込に戻る" : "イベント一覧に戻る"}</button>`;
   view.innerHTML = html;
   renderPeople();
   document.getElementById("add-person").onclick = () => {
@@ -304,7 +305,7 @@ function showForm(err) {
     inputs[inputs.length - 1].focus();
   };
   document.getElementById("to-confirm").onclick = () => { readForm(); confirmForm(); };
-  document.getElementById("back").onclick = () => go("events");
+  document.getElementById("back").onclick = () => go(d.appId ? "mine" : "events");
   // 代表者の氏名を、1人目の参加者に写す（1人目が空か、前と同じ名前のとき）
   const nameInput = document.getElementById("f-name");
   nameInput.onchange = () => {
@@ -364,7 +365,10 @@ function confirmForm() {
   if (problems.length) { showForm(problems.join(" ")); return; }
 
   const adult = d.participants.filter(p => p.kind === "大人").length;
-  view.innerHTML = `<div class="msg info">まだ申し込みは終わっていません。内容を確かめて「この内容で申し込む」を押してください。${d.wait ? "<br><b>キャンセル待ちでのお申し込みです。</b>" : ""}</div>
+  const submitLabel = d.appId ? "この内容に変更する" : "この内容で申し込む";
+  const changeNote = d.appId && d.participants.length !== d.originalCount
+    ? `<br><b>人数が${d.originalCount}人から${d.participants.length}人に変わります。</b>` : "";
+  view.innerHTML = `<div class="msg info">まだ${d.appId ? "変更" : "申し込み"}は終わっていません。内容を確かめて「${submitLabel}」を押してください。${!d.appId && d.wait ? "<br><b>キャンセル待ちでのお申し込みです。</b>" : ""}${changeNote}</div>
   <div class="card">
     <h2>${esc(d.event.name)}</h2>${eventInfo(d.event)}
     <table class="summary">
@@ -376,10 +380,10 @@ function confirmForm() {
       ${d.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(d.note)}</td></tr>` : ""}
     </table>
   </div>
-  <button class="primary" id="submit">この内容で申し込む</button>
+  <button class="primary" id="submit">${submitLabel}</button>
   <button class="secondary" id="fix">入力に戻って直す</button>`;
   document.getElementById("fix").onclick = () => showForm();
-  document.getElementById("submit").onclick = submitApply;
+  document.getElementById("submit").onclick = d.appId ? submitUpdate : submitApply;
   window.scrollTo(0, 0);
 }
 
@@ -419,6 +423,44 @@ async function submitApply() {
   }
 }
 
+// 申込内容の変更を送る
+async function submitUpdate() {
+  const d = state.draft;
+  const btn = document.getElementById("submit");
+  btn.disabled = true;
+  btn.textContent = "送信しています…";
+  try {
+    const r = await api("update", {
+      id: d.appId, name: d.name, address: d.address, phone: d.phone, note: d.note, participants: d.participants,
+    });
+    state.last = { name: d.name, address: d.address, phone: d.phone };
+    view.innerHTML = `<div class="card center">
+      <h2>申込内容を変更しました</h2>
+      <p>${esc(d.event.name)}<br>${esc(d.event.dateLabel)}</p>
+      <p>参加者 ${r.count}人（大人${r.adult}人・子ども${r.child}人）${r.waitlisted ? `<br>キャンセル待ち（${r.position}番目）` : ""}</p>
+      <p class="muted">${r.notified ? "公式LINEに変更のお知らせを送りました。" : "お知らせを送れませんでしたが、変更は済んでいます。"}</p>
+    </div>
+    <button class="secondary" id="done">わたしの申込に戻る</button>`;
+    document.getElementById("done").onclick = () => go("mine");
+    state.draft = null;
+  } catch (e) {
+    showForm(e);
+  }
+}
+
+// わたしの申込から変更フォームを開く
+function startEdit(a) {
+  state.draft = {
+    appId: a.id,
+    event: a.event,
+    wait: a.status === "キャンセル待ち",
+    originalCount: a.count,
+    name: a.name, address: a.address, phone: a.phone, note: a.note,
+    participants: a.participants.map(p => ({ name: p.name, kind: p.kind })),
+  };
+  showForm();
+}
+
 // ---------- わたしの申込 ----------
 async function showMine() {
   loading();
@@ -439,12 +481,15 @@ async function showMine() {
           <tr><th>人数</th><td>${a.count}人（大人${a.adult}人・子ども${a.child}人）</td></tr>
           <tr><th>申込番号</th><td>${esc(a.id)}</td></tr>
         </table>
-        ${a.eventCanceled ? "" : `<button class="danger" data-cancel="${esc(a.id)}">この申込を取り消す</button>`}
+        ${a.eventCanceled ? "" : `<button class="secondary" data-edit="${esc(a.id)}">内容・人数を変更する</button>
+          <button class="danger" data-cancel="${esc(a.id)}">この申込を取り消す</button>`}
       </div>`;
     });
-    html += `<p class="muted">人数を変えたいときは、取り消してから申し込み直してください。</p>`;
+    html += `<p class="muted">人数を増やせるのは、申込締切までで、定員に空きがあるときだけです。減らす・名前を直すなどの変更は、開催日の前日までできます。</p>`;
     if (!state.isStaff) html += `<p class="center"><button class="link" id="staff-reg">担当者の方はこちら</button></p>`;
     view.innerHTML = html;
+    view.querySelectorAll("[data-edit]").forEach(b => b.onclick = () =>
+      startEdit(r.applications.find(a => a.id === b.dataset.edit)));
     view.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => {
       if (!(await confirmBox("この申込を取り消します。よろしいですか？", "取り消す", true))) return;
       b.disabled = true;
