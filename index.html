@@ -350,7 +350,10 @@ function readForm() {
   d.note = document.getElementById("f-note").value.trim();
   const names = document.querySelectorAll("#people input");
   const kinds = document.querySelectorAll("#people select");
-  d.participants = Array.from(names).map((el, i) => ({ name: el.value.trim(), kind: kinds[i].value }));
+  const before = d.participants;
+  d.participants = Array.from(names).map((el, i) => ({
+    name: el.value.trim(), kind: kinds[i].value, orig: !!(before[i] && before[i].orig),
+  }));
 }
 
 function confirmForm() {
@@ -431,19 +434,31 @@ async function submitUpdate() {
   btn.textContent = "送信しています…";
   try {
     const r = await api("update", {
-      id: d.appId, name: d.name, address: d.address, phone: d.phone, note: d.note, participants: d.participants,
+      id: d.appId, name: d.name, address: d.address, phone: d.phone, note: d.note,
+      participants: d.participants, allowWaitlist: d.allowWaitlist,
     });
     state.last = { name: d.name, address: d.address, phone: d.phone };
     view.innerHTML = `<div class="card center">
       <h2>申込内容を変更しました</h2>
       <p>${esc(d.event.name)}<br>${esc(d.event.dateLabel)}</p>
-      <p>参加者 ${r.count}人（大人${r.adult}人・子ども${r.child}人）${r.waitlisted ? `<br>キャンセル待ち（${r.position}番目）` : ""}</p>
+      <p>${r.waitlisted ? "参加者" : "参加決定"} ${r.count}人（大人${r.adult}人・子ども${r.child}人）${r.waitlisted ? `<br>キャンセル待ち（${r.position}番目）` : ""}</p>
+      ${r.extra ? `<p>追加の${r.extra.count}人（${esc(r.extra.names.join("、"))}）は<br><b>キャンセル待ち（${r.extra.position}番目）</b>です。<br>参加が決まったら公式LINEでお知らせします。</p>` : ""}
       <p class="muted">${r.notified ? "公式LINEに変更のお知らせを送りました。" : "お知らせを送れませんでしたが、変更は済んでいます。"}</p>
     </div>
     <button class="secondary" id="done">わたしの申込に戻る</button>`;
     document.getElementById("done").onclick = () => go("mine");
     state.draft = null;
   } catch (e) {
+    // 追加した人が定員に入りきらないときは、追加分だけキャンセル待ちにしてよいか確かめて送り直す
+    if (e.data && e.data.needWaitlist && !d.allowWaitlist) {
+      if (await confirmBox(e.message, "追加分をキャンセル待ちにする")) {
+        d.allowWaitlist = true;
+        submitUpdate();
+      } else {
+        showForm();
+      }
+      return;
+    }
     showForm(e);
   }
 }
@@ -456,7 +471,8 @@ function startEdit(a) {
     wait: a.status === "キャンセル待ち",
     originalCount: a.count,
     name: a.name, address: a.address, phone: a.phone, note: a.note,
-    participants: a.participants.map(p => ({ name: p.name, kind: p.kind })),
+    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true })),
+    allowWaitlist: false,
   };
   showForm();
 }
@@ -471,7 +487,7 @@ async function showMine() {
     r.applications.forEach(a => {
       let badge = "";
       if (a.eventCanceled) badge = `<span class="badge warn">中止</span>`;
-      else if (a.status === "キャンセル待ち") badge = `<span class="badge warn">キャンセル待ち ${a.position}番目</span>`;
+      else if (a.status === "キャンセル待ち") badge = `<span class="badge warn">${a.extra ? "追加分・" : ""}キャンセル待ち ${a.position}番目</span>`;
       else badge = `<span class="badge">参加決定</span>`;
       html += `<div class="card">
         <h2>${esc(a.event.name)}${badge}</h2>
@@ -485,7 +501,7 @@ async function showMine() {
           <button class="danger" data-cancel="${esc(a.id)}">この申込を取り消す</button>`}
       </div>`;
     });
-    html += `<p class="muted">人数を増やせるのは、申込締切までで、定員に空きがあるときだけです。減らす・名前を直すなどの変更は、開催日の前日までできます。</p>`;
+    html += `<p class="muted">人数を増やせるのは申込締切までです。定員に入りきらないときは、追加した方だけがキャンセル待ちになります。減らす・名前を直すなどの変更は、開催日の前日までできます。</p>`;
     if (!state.isStaff) html += `<p class="center"><button class="link" id="staff-reg">担当者の方はこちら</button></p>`;
     view.innerHTML = html;
     view.querySelectorAll("[data-edit]").forEach(b => b.onclick = () =>
@@ -669,7 +685,7 @@ async function showApplicants(eventId) {
     r.applications.forEach(a => {
       const canceled = a.status === "キャンセル";
       let badge = "";
-      if (a.status === "キャンセル待ち") badge = `<span class="badge warn">キャンセル待ち ${a.position}番目</span>`;
+      if (a.status === "キャンセル待ち") badge = `<span class="badge warn">${a.extra ? "追加分・" : ""}キャンセル待ち ${a.position}番目</span>`;
       else if (canceled) badge = `<span class="badge off">取り消し</span>`;
       html += `<div class="card"${canceled ? ' style="opacity:.55"' : ""}>
         <h2>${esc(a.name)} 様${badge}</h2>
@@ -703,7 +719,7 @@ function rosterRows(apps) {
       html += `<tr class="${i === 0 ? "group-start" : ""}">
         <td class="no">${no++}</td><td class="name">${esc(p.name)}</td><td class="kind">${esc(p.kind)}</td><td class="check">□</td>
         ${i === 0 ? `<td rowspan="${span}" class="name">${esc(a.name)}</td><td rowspan="${span}">${esc(a.address)}</td>
-          <td rowspan="${span}" style="white-space:nowrap">${esc(a.phone)}</td><td rowspan="${span}">${esc(a.note)}</td>` : ""}
+          <td rowspan="${span}" style="white-space:nowrap">${esc(a.phone)}</td><td rowspan="${span}">${a.extra ? "追加分　" : ""}${esc(a.note)}</td>` : ""}
       </tr>`;
     });
   });
