@@ -40,10 +40,12 @@
   .req { color: var(--warn); font-size: .8rem; margin-left: .2rem; }
   input, select, textarea { width: 100%; font-size: 1rem; padding: .5rem; border: 1px solid #aab3ae; border-radius: 6px; background: #fff; font-family: inherit; }
   textarea { min-height: 4rem; }
-  .person { display: flex; gap: .3rem; align-items: center; margin-top: .4rem; }
-  .person input { flex: 1; min-width: 0; }
-  .person select { width: 5.6rem; flex: none; }
-  .person .remove { flex: none; width: 2.3rem; height: 2.5rem; border: 1px solid var(--line); background: #fff; border-radius: 6px; font-size: 1.1rem; color: var(--sub); }
+  /* 参加者1人分：1段目に氏名、2段目に区分と削除ボタン（文字を大きくしても氏名欄がつぶれないように） */
+  .person { display: grid; grid-template-columns: 1fr auto; gap: .3rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--line); }
+  .person:first-child { border-top: none; padding-top: 0; }
+  .person input { grid-column: 1 / -1; min-width: 0; }
+  .person select { min-width: 0; }
+  .person .remove { width: 2.6rem; border: 1px solid var(--line); background: #fff; border-radius: 6px; font-size: 1.1rem; color: var(--sub); }
   .total { margin-top: .5rem; font-weight: bold; }
   .msg { padding: .55rem .65rem; border-radius: 8px; margin-bottom: .6rem; }
   .msg.error { background: #fdecea; color: var(--warn); }
@@ -97,7 +99,7 @@
 </header>
 <nav id="tabs"></nav>
 <main id="view"><div class="spinner">読み込んでいます…</div></main>
-<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第6版</p>
+<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第7版</p>
 
 <script>
 // ▼ここを書き換える
@@ -124,6 +126,14 @@ function applySize(px) {
 })();
 
 // ---------- 共通 ----------
+// 参加者の区分（「子ども」は第6版までの古いデータの表示用）
+const KINDS = ["大人", "中学生", "小学生", "未就学児"];
+function kindsText(list) {
+  const order = KINDS.concat("子ども");
+  const text = order.map(k => [k, list.filter(p => p.kind === k).length])
+    .filter(([, n]) => n).map(([k, n]) => `${k}${n}人`).join("・");
+  return text || "0人";
+}
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -323,8 +333,7 @@ function renderPeople() {
   box.innerHTML = d.participants.map((p, i) => `<div class="person">
       <input data-i="${i}" value="${esc(p.name)}" placeholder="${i + 1}人目の氏名">
       <select data-i="${i}">
-        <option ${p.kind === "大人" ? "selected" : ""}>大人</option>
-        <option ${p.kind === "子ども" ? "selected" : ""}>子ども</option>
+        ${KINDS.indexOf(p.kind) < 0 ? `<option value="" selected>区分を選ぶ</option>` : ""}${KINDS.map(k => `<option ${p.kind === k ? "selected" : ""}>${k}</option>`).join("")}
       </select>
       ${d.participants.length > 1 ? `<button class="remove" data-i="${i}" aria-label="削除">×</button>` : ""}
     </div>`).join("");
@@ -339,8 +348,7 @@ function renderPeople() {
 
 function updateTotal() {
   const ps = state.draft.participants;
-  const adult = ps.filter(p => p.kind === "大人").length;
-  document.getElementById("total").textContent = `合計 ${ps.length}人（大人${adult}人・子ども${ps.length - adult}人）`;
+  document.getElementById("total").textContent = `合計 ${ps.length}人（${kindsText(ps)}）`;
 }
 
 function readForm() {
@@ -365,10 +373,10 @@ function confirmForm() {
   if (!d.phone) problems.push("電話番号を入力してください。");
   // 空の参加者行は捨てる
   d.participants = d.participants.filter(p => p.name);
+  if (d.participants.some(p => KINDS.indexOf(p.kind) < 0)) problems.push("参加者の区分（大人・中学生・小学生・未就学児）を選んでください。");
   if (!d.participants.length) { problems.push("参加者を1人以上入力してください。"); d.participants = [{ name: "", kind: "大人" }]; }
   if (problems.length) { showForm(problems.join(" ")); return; }
 
-  const adult = d.participants.filter(p => p.kind === "大人").length;
   const submitLabel = d.appId ? "この内容に変更する" : "この内容で申し込む";
   const changeNote = d.appId && d.participants.length !== d.originalCount
     ? `<br><b>人数が${d.originalCount}人から${d.participants.length}人に変わります。</b>` : "";
@@ -380,7 +388,7 @@ function confirmForm() {
       <tr><th>住所</th><td>${esc(d.address)}</td></tr>
       <tr><th>電話番号</th><td>${esc(d.phone)}</td></tr>
       <tr><th>参加者</th><td>${d.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）`).join("<br>")}</td></tr>
-      <tr><th>人数</th><td>${d.participants.length}人（大人${adult}人・子ども${d.participants.length - adult}人）</td></tr>
+      <tr><th>人数</th><td>${d.participants.length}人（${kindsText(d.participants)}）</td></tr>
       ${d.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(d.note)}</td></tr>` : ""}
     </table>
   </div>
@@ -442,7 +450,7 @@ async function submitUpdate() {
     view.innerHTML = `<div class="card center">
       <h2>申込内容を変更しました</h2>
       <p>${esc(d.event.name)}<br>${esc(d.event.dateLabel)}</p>
-      <p>${r.waitlisted ? "参加者" : "参加決定"} ${r.count}人（大人${r.adult}人・子ども${r.child}人）${r.waitlisted ? `<br>キャンセル待ち（${r.position}番目）` : ""}</p>
+      <p>${r.waitlisted ? "参加者" : "参加決定"} ${r.count}人（${esc(r.breakdown)}）${r.waitlisted ? `<br>キャンセル待ち（${r.position}番目）` : ""}</p>
       ${r.extra ? `<p>追加の${r.extra.count}人（${esc(r.extra.names.join("、"))}）は<br><b>キャンセル待ち（${r.extra.position}番目）</b>です。<br>参加が決まったら公式LINEでお知らせします。</p>` : ""}
       <p class="muted">${r.notified ? "公式LINEに変更のお知らせを送りました。" : "お知らせを送れませんでしたが、変更は済んでいます。"}</p>
     </div>
@@ -495,7 +503,7 @@ async function showMine() {
         ${eventInfo(a.event)}
         <table class="summary">
           <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）`).join("<br>")}</td></tr>
-          <tr><th>人数</th><td>${a.count}人（大人${a.adult}人・子ども${a.child}人）</td></tr>
+          <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
           <tr><th>申込番号</th><td>${esc(a.id)}</td></tr>
         </table>
         ${a.eventCanceled ? "" : `<button class="secondary" data-edit="${esc(a.id)}">内容・人数を変更する</button>
@@ -595,7 +603,7 @@ async function showStaff(notice) {
       html += `<div class="card">
         <h2>${esc(ev.name)}<span class="${badgeClass(ev.state)}">${esc(ev.state)}</span></h2>
         ${eventInfo(ev)}
-        <p class="meta">参加決定 ${s.apps}件・${s.people}人（大人${s.adult}・子ども${s.child}）${capText}</p>
+        <p class="meta">参加決定 ${s.apps}件・${s.people}人${s.people ? `（${esc(s.breakdown)}）` : ""}${capText}</p>
         ${s.waitApps ? `<p class="meta" style="color:var(--warn)">キャンセル待ち ${s.waitApps}件・${s.waitPeople}人</p>` : ""}
         <button class="secondary" data-list="${esc(ev.id)}">申込者を見る</button>
         ${buttons}
@@ -675,11 +683,11 @@ async function showApplicants(eventId) {
     const active = r.applications.filter(a => a.status === "申込");
     const waiting = r.applications.filter(a => a.status === "キャンセル待ち");
     const people = active.reduce((n, a) => n + a.count, 0);
-    const adult = active.reduce((n, a) => n + a.adult, 0);
+    const allActive = [].concat(...active.map(a => a.participants));
     const waitPeople = waiting.reduce((n, a) => n + a.count, 0);
     let html = `<button class="link" id="back">← 担当者メニューに戻る</button>
       <div class="card"><h2>${esc(r.event.name)}</h2>${eventInfo(r.event)}
-      <p class="total">参加決定 ${active.length}件・${people}人（大人${adult}・子ども${people - adult}）${r.event.capacity ? ` / 定員${r.event.capacity}人` : ""}</p>
+      <p class="total">参加決定 ${active.length}件・${people}人${people ? `（${kindsText(allActive)}）` : ""}${r.event.capacity ? ` / 定員${r.event.capacity}人` : ""}</p>
       ${waiting.length ? `<p class="meta" style="color:var(--warn)">キャンセル待ち ${waiting.length}件・${waitPeople}人</p>` : ""}
       <button class="secondary" id="to-roster">名簿（印刷用）を表示する</button></div>`;
     if (!r.applications.length) html += `<div class="card center muted">まだ申込はありません。</div>`;
@@ -694,7 +702,7 @@ async function showApplicants(eventId) {
           <tr><th>住所</th><td>${esc(a.address)}</td></tr>
           <tr><th>電話番号</th><td><a href="tel:${esc(a.phone)}">${esc(a.phone)}</a></td></tr>
           <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）`).join("<br>")}</td></tr>
-          <tr><th>人数</th><td>${a.count}人（大人${a.adult}・子ども${a.child}）</td></tr>
+          <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
           ${a.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(a.note)}</td></tr>` : ""}
           <tr><th>受付</th><td>${esc(a.created)}　${esc(a.id)}</td></tr>
         </table>
@@ -730,8 +738,8 @@ function rosterRows(apps) {
 function rosterTable(apps) {
   if (!apps.length) return `<p class="muted">（なし）</p>`;
   return `<table class="roster">
-    <colgroup><col style="width:5%"><col style="width:14%"><col style="width:7%"><col style="width:5%">
-      <col style="width:13%"><col style="width:24%"><col style="width:13%"><col style="width:19%"></colgroup>
+    <colgroup><col style="width:5%"><col style="width:14%"><col style="width:9%"><col style="width:5%">
+      <col style="width:13%"><col style="width:23%"><col style="width:13%"><col style="width:18%"></colgroup>
     <thead><tr><th>No</th><th>氏名</th><th>区分</th><th>受付</th><th>代表者</th><th>住所</th><th>電話番号</th><th>備考</th></tr></thead>
     <tbody>${rosterRows(apps)}</tbody></table>`;
 }
@@ -741,7 +749,7 @@ function showRoster(r) {
   const active = r.applications.filter(a => a.status === "申込");
   const waiting = r.applications.filter(a => a.status === "キャンセル待ち");
   const people = active.reduce((n, a) => n + a.count, 0);
-  const adult = active.reduce((n, a) => n + a.adult, 0);
+  const allActive = [].concat(...active.map(a => a.participants));
   const now = new Date();
   const made = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   const where = [ev.place ? `場所：${ev.place}` : "", ev.dept ? `担当：${ev.dept}` : ""].filter(Boolean).join("　");
@@ -754,7 +762,7 @@ function showRoster(r) {
       <div class="roster-head">
         <h1>${esc(ev.name)} 参加者名簿</h1>
         <p>開催日：${esc(ev.dateLabel)}${ev.time ? " " + esc(ev.time) : ""}　${esc(where)}</p>
-        <p>参加決定 ${active.length}世帯・${people}人（大人${adult}人・子ども${people - adult}人）　作成：${made}</p>
+        <p>参加決定 ${active.length}世帯・${people}人（${kindsText(allActive)}）　作成：${made}</p>
       </div>
       ${rosterTable(active)}
       ${waiting.length ? `<p class="roster-sub">キャンセル待ち（上から順番）</p>${rosterTable(waiting)}` : ""}
