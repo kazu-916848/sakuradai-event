@@ -99,7 +99,7 @@
 </header>
 <nav id="tabs"></nav>
 <main id="view"><div class="spinner">読み込んでいます…</div></main>
-<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第8版</p>
+<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第9版</p>
 
 <script>
 // ▼ここを書き換える
@@ -304,10 +304,21 @@ function startApply(eventId) {
 function showForm(err) {
   const d = state.draft, ev = d.event;
   let html = err ? errorBox(err) : "";
-  if (d.appId) html += `<div class="msg info">申込内容の変更です。参加者の追加・削除、氏名や区分の修正ができます。${d.wait ? "<br>キャンセル待ちの順番は変わりません。" : ""}</div>`;
+  if (d.proxy) html += `<div class="msg info">${d.appId ? "代理申込の変更です。" : "LINE以外（紙・電話・窓口）で受け付けた申込を、代わりに登録します。"}</div>`;
+  else if (d.appId) html += `<div class="msg info">申込内容の変更です。参加者の追加・削除、氏名や区分の修正ができます。${d.wait ? "<br>キャンセル待ちの順番は変わりません。" : ""}</div>`;
   else if (d.wait) html += `<div class="msg info">キャンセル待ちでのお申し込みになります。</div>`;
-  html += `<div class="card"><h2>${esc(ev.name)}</h2>${eventInfo(ev)}</div>
-  <div class="card">
+  html += `<div class="card"><h2>${esc(ev.name)}</h2>${eventInfo(ev)}</div>`;
+  if (d.proxy && !d.appId) {
+    html += `<div class="card">
+      <h2>受付</h2>
+      <label>受付経路<span class="req">必須</span></label>
+      <select id="f-route">${d.proxy.routes.map(x => `<option ${d.proxy.route === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+      <label>受け付けた日時</label>
+      <input id="f-received" type="datetime-local" value="${esc(d.proxy.receivedAt)}" max="${esc(nowLocal())}">
+      <p class="muted">紙を受け取った日時などを入れると、その日時で順番が決まります。</p>
+    </div>`;
+  }
+  html += `<div class="card">
     <h2>代表者</h2>
     <label>氏名<span class="req">必須</span></label><input id="f-name" value="${esc(d.name)}" autocomplete="name">
     <label>住所<span class="req">必須</span></label><input id="f-address" value="${esc(d.address)}" placeholder="例：花巻市桜台1丁目2-3" autocomplete="street-address">
@@ -325,7 +336,7 @@ function showForm(err) {
     <textarea id="f-note" placeholder="連絡事項があればご記入ください">${esc(d.note)}</textarea>
   </div>
   <button class="primary" id="to-confirm">入力内容を確認する</button>
-  <button class="link" id="back">← ${d.appId ? "わたしの申込に戻る" : "イベント一覧に戻る"}</button>`;
+  <button class="link" id="back">← ${d.proxy ? "申込者一覧に戻る" : d.appId ? "わたしの申込に戻る" : "イベント一覧に戻る"}</button>`;
   view.innerHTML = html;
   renderPeople();
   document.getElementById("add-person").onclick = () => {
@@ -336,7 +347,7 @@ function showForm(err) {
     inputs[inputs.length - 1].focus();
   };
   document.getElementById("to-confirm").onclick = () => { readForm(); confirmForm(); };
-  document.getElementById("back").onclick = () => go(d.appId ? "mine" : "events");
+  document.getElementById("back").onclick = () => d.proxy ? showApplicants(ev.id) : go(d.appId ? "mine" : "events");
   // 代表者の氏名を、1人目の参加者に写す（1人目が空か、前と同じ名前のとき）
   const nameInput = document.getElementById("f-name");
   nameInput.onchange = () => {
@@ -377,6 +388,10 @@ function readForm() {
   d.address = document.getElementById("f-address").value.trim();
   d.phone = document.getElementById("f-phone").value.trim();
   d.note = document.getElementById("f-note").value.trim();
+  if (d.proxy && !d.appId) {
+    d.proxy.route = document.getElementById("f-route").value;
+    d.proxy.receivedAt = document.getElementById("f-received").value;
+  }
   const names = document.querySelectorAll("#people input");
   const kinds = document.querySelectorAll("#people select");
   const before = d.participants;
@@ -397,13 +412,14 @@ function confirmForm() {
   if (!d.participants.length) { problems.push("参加者を1人以上入力してください。"); d.participants = [{ name: "", kind: "大人" }]; }
   if (problems.length) { showForm(problems.join(" ")); return; }
 
-  const submitLabel = d.appId ? "この内容に変更する" : "この内容で申し込む";
+  const submitLabel = d.appId ? "この内容に変更する" : d.proxy ? "この内容で登録する" : "この内容で申し込む";
   const changeNote = d.appId && d.participants.length !== d.originalCount
     ? `<br><b>人数が${d.originalCount}人から${d.participants.length}人に変わります。</b>` : "";
   view.innerHTML = `<div class="msg info">まだ${d.appId ? "変更" : "申し込み"}は終わっていません。内容を確かめて「${submitLabel}」を押してください。${!d.appId && d.wait ? "<br><b>キャンセル待ちでのお申し込みです。</b>" : ""}${changeNote}</div>
   <div class="card">
     <h2>${esc(d.event.name)}</h2>${eventInfo(d.event)}
     <table class="summary">
+      ${d.proxy && !d.appId ? `<tr><th>受付</th><td>${esc(d.proxy.route)}　${esc((d.proxy.receivedAt || "今").replace("T", " "))}</td></tr>` : ""}
       <tr><th>代表者</th><td>${esc(d.name)}</td></tr>
       <tr><th>住所</th><td>${esc(d.address)}</td></tr>
       <tr><th>電話番号</th><td>${esc(d.phone)}</td></tr>
@@ -415,7 +431,7 @@ function confirmForm() {
   <button class="primary" id="submit">${submitLabel}</button>
   <button class="secondary" id="fix">入力に戻って直す</button>`;
   document.getElementById("fix").onclick = () => showForm();
-  document.getElementById("submit").onclick = d.appId ? submitUpdate : submitApply;
+  document.getElementById("submit").onclick = d.proxy && !d.appId ? submitProxy : d.appId ? submitUpdate : submitApply;
   window.scrollTo(0, 0);
 }
 
@@ -462,10 +478,16 @@ async function submitUpdate() {
   btn.disabled = true;
   btn.textContent = "送信しています…";
   try {
-    const r = await api("update", {
+    const r = await api(d.proxy ? "staffUpdate" : "update", {
       id: d.appId, name: d.name, address: d.address, phone: d.phone, note: d.note,
       participants: d.participants, allowWaitlist: d.allowWaitlist,
     });
+    if (d.proxy) {
+      state.draft = null;
+      showApplicants(d.event.id, `${d.name} 様の申込を変更しました。` +
+        (r.extra ? `追加の${r.extra.count}人はキャンセル待ち（${r.extra.position}番目）です。` : ""));
+      return;
+    }
     state.last = { name: d.name, address: d.address, phone: d.phone };
     view.innerHTML = `<div class="card center">
       <h2>申込内容を変更しました</h2>
@@ -486,6 +508,63 @@ async function submitUpdate() {
       } else {
         showForm();
       }
+      return;
+    }
+    showForm(e);
+  }
+}
+
+// ---------- 代理申込（担当者が紙・電話・窓口の申込を登録） ----------
+function nowLocal() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function startProxy(r) {
+  state.draft = {
+    event: r.event,
+    proxy: { route: r.routes[0], receivedAt: nowLocal(), routes: r.routes },
+    name: "", address: "", phone: "", note: "",
+    participants: [{ name: "", kind: "大人" }],
+    allowWaitlist: false, allowDuplicate: false,
+  };
+  showForm();
+}
+
+function startProxyEdit(r, a) {
+  state.draft = {
+    appId: a.id, event: r.event, proxy: { route: a.route },
+    wait: a.status === "キャンセル待ち", originalCount: a.count,
+    name: a.name, address: a.address, phone: a.phone, note: a.note,
+    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true })),
+    allowWaitlist: false,
+  };
+  showForm();
+}
+
+async function submitProxy() {
+  const d = state.draft;
+  const btn = document.getElementById("submit");
+  btn.disabled = true;
+  btn.textContent = "登録しています…";
+  try {
+    const r = await api("staffProxyApply", {
+      eventId: d.event.id, route: d.proxy.route, receivedAt: d.proxy.receivedAt,
+      name: d.name, address: d.address, phone: d.phone, note: d.note, participants: d.participants,
+      allowWaitlist: d.allowWaitlist, allowDuplicate: d.allowDuplicate,
+    });
+    state.draft = null;
+    showApplicants(d.event.id, `${d.name} 様（${r.count}人）を` +
+      (r.waitlisted ? `キャンセル待ち（${r.position}番目）で登録しました。` : "登録しました。参加決定です。") +
+      "本人へのお知らせは届かないので、必要なら電話などでお伝えください。");
+  } catch (e) {
+    // 二重登録の確認・キャンセル待ちの確認は、了承されたら送り直す
+    if (e.data && e.data.needConfirmDuplicate && !d.allowDuplicate) {
+      if (await confirmBox(e.message, "登録する")) { d.allowDuplicate = true; submitProxy(); } else { showForm(); }
+      return;
+    }
+    if (e.data && e.data.needWaitlist && !d.allowWaitlist) {
+      if (await confirmBox(e.message, "キャンセル待ちで登録する")) { d.allowWaitlist = true; submitProxy(); } else { showForm(); }
       return;
     }
     showForm(e);
@@ -696,7 +775,7 @@ async function changeCapacity(btn) {
   }
 }
 
-async function showApplicants(eventId) {
+async function showApplicants(eventId, notice) {
   loading();
   try {
     const r = await api("staffApplicants", { eventId });
@@ -706,16 +785,23 @@ async function showApplicants(eventId) {
     const allActive = [].concat(...active.map(a => a.participants));
     const waitPeople = waiting.reduce((n, a) => n + a.count, 0);
     let html = `<button class="link" id="back">← 担当者メニューに戻る</button>
+      ${notice ? `<div class="msg info">${esc(notice)}</div>` : ""}
       <div class="card"><h2>${esc(r.event.name)}</h2>${eventInfo(r.event)}
       <p class="total">参加決定 ${active.length}件・${people}人${people ? `（${kindsText(allActive)}）` : ""}${r.event.capacity ? ` / 定員${r.event.capacity}人` : ""}</p>
       ${waiting.length ? `<p class="meta" style="color:var(--warn)">キャンセル待ち ${waiting.length}件・${waitPeople}人</p>` : ""}
-      <button class="secondary" id="to-roster">名簿（印刷用）を表示する</button></div>`;
+      <button class="secondary" id="to-roster">名簿（印刷用）を表示する</button>
+      ${r.event.canProxy ? `<button class="primary" id="to-proxy">＋ 紙・電話・窓口の申込を登録</button>` : ""}</div>`;
     if (!r.applications.length) html += `<div class="card center muted">まだ申込はありません。</div>`;
     r.applications.forEach(a => {
       const canceled = a.status === "キャンセル";
       let badge = "";
       if (a.status === "キャンセル待ち") badge = `<span class="badge warn">${a.extra ? "追加分・" : ""}キャンセル待ち ${a.position}番目</span>`;
       else if (canceled) badge = `<span class="badge off">取り消し</span>`;
+      if (a.proxy) badge += `<span class="badge off">${esc(a.route)}で受付</span>`;
+      const live = a.status === "申込" || a.status === "キャンセル待ち";
+      const buttons = a.proxy && live && r.event.canProxy
+        ? `<div class="row-buttons"><button class="secondary" data-pedit="${esc(a.id)}">変更</button>
+           <button class="danger" data-pcancel="${esc(a.id)}">取り消し</button></div>` : "";
       html += `<div class="card"${canceled ? ' style="opacity:.55"' : ""}>
         <h2>${esc(a.name)} 様${badge}</h2>
         <table class="summary">
@@ -724,13 +810,30 @@ async function showApplicants(eventId) {
           <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）`).join("<br>")}</td></tr>
           <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
           ${a.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(a.note)}</td></tr>` : ""}
-          <tr><th>受付</th><td>${esc(a.created)}　${esc(a.id)}</td></tr>
+          <tr><th>受付</th><td>${esc(a.created)}　${esc(a.id)}${a.proxy && a.enteredBy ? `<br>入力：${esc(a.enteredBy)}` : ""}</td></tr>
         </table>
+        ${buttons}
       </div>`;
     });
     view.innerHTML = html;
     document.getElementById("back").onclick = () => showStaff();
     document.getElementById("to-roster").onclick = () => showRoster(r);
+    const toProxy = document.getElementById("to-proxy");
+    if (toProxy) toProxy.onclick = () => startProxy(r);
+    view.querySelectorAll("[data-pedit]").forEach(b => b.onclick = () =>
+      startProxyEdit(r, r.applications.find(a => a.id === b.dataset.pedit)));
+    view.querySelectorAll("[data-pcancel]").forEach(b => b.onclick = async () => {
+      const a = r.applications.find(x => x.id === b.dataset.pcancel);
+      if (!(await confirmBox(`${a.name} 様（${a.count}人）の申込を取り消します。よろしいですか？\n本人へのお知らせは届きません。`, "取り消す", true))) return;
+      b.disabled = true;
+      try {
+        await api("staffCancel", { id: a.id });
+        showApplicants(eventId, `${a.name} 様の申込を取り消しました。`);
+      } catch (e) {
+        b.disabled = false;
+        alertBox(e.message);
+      }
+    });
     window.scrollTo(0, 0);
   } catch (e) {
     view.innerHTML = errorBox(e);
@@ -748,7 +851,7 @@ function rosterRows(apps) {
       html += `<tr class="${i === 0 ? "group-start" : ""}">
         <td class="no">${no++}</td><td class="name">${esc(p.name)}</td><td class="kind">${esc(p.kind)}</td><td class="check">□</td>
         ${i === 0 ? `<td rowspan="${span}" class="name">${esc(a.name)}</td><td rowspan="${span}">${esc(a.address)}</td>
-          <td rowspan="${span}" style="white-space:nowrap">${esc(a.phone)}</td><td rowspan="${span}">${a.extra ? "追加分　" : ""}${esc(a.note)}</td>` : ""}
+          <td rowspan="${span}" style="white-space:nowrap">${esc(a.phone)}</td><td rowspan="${span}">${a.proxy ? esc(a.route) + "受付　" : ""}${a.extra ? "追加分　" : ""}${esc(a.note)}</td>` : ""}
       </tr>`;
     });
   });
