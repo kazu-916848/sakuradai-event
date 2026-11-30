@@ -99,7 +99,7 @@
 </header>
 <nav id="tabs"></nav>
 <main id="view"><div class="spinner">読み込んでいます…</div></main>
-<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第7版</p>
+<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第8版</p>
 
 <script>
 // ▼ここを書き換える
@@ -232,9 +232,18 @@ function setStaff(info) {
 async function showEvents(notice) {
   loading();
   try {
-    const r = await api("events");
+    renderEvents(await api("events"), notice);
+  } catch (e) {
+    view.innerHTML = errorBox(e);
+  }
+}
+
+// イベント一覧を描く。stale＝前回の一覧（最新を読み込み中）を仮に出すとき
+function renderEvents(r, notice, stale) {
     state.events = r.events;
+    if (!stale) saveCache("events", r.events);
     let html = notice ? `<div class="msg info">${esc(notice)}</div>` : "";
+    if (stale) html += `<div class="msg info">前回の一覧を表示しています。最新の情報を読み込み中です…</div>`;
     if (!r.events.length) html += `<div class="card center muted">いま受け付けているイベントはありません。</div>`;
     r.events.forEach(ev => {
       let foot = "";
@@ -247,7 +256,9 @@ async function showEvents(notice) {
       else if (ev.applied === "キャンセル待ち") badges += `<span class="badge warn">キャンセル待ち中</span>`;
       if (!ev.applied || ev.state !== "受付中") badges += `<span class="${badgeClass(ev.state)}">${esc(ev.state)}</span>`;
       let button = "";
-      if (!ev.applied && ev.mode === "apply") {
+      if (stale) {
+        button = "";
+      } else if (!ev.applied && ev.mode === "apply") {
         button = `<button class="primary" data-apply="${esc(ev.id)}">申し込む</button>`;
       } else if (!ev.applied && ev.mode === "wait") {
         button = `<p class="muted">${ev.state === "満員" ? "定員に達しています。" : "キャンセル待ちの方がいます。"}キャンセル待ちで申し込むと、取り消しが出たときに申し込んだ順に繰り上がります。</p>
@@ -263,9 +274,18 @@ async function showEvents(notice) {
     });
     view.innerHTML = html;
     view.querySelectorAll("[data-apply]").forEach(b => b.onclick = () => startApply(b.dataset.apply));
-  } catch (e) {
-    view.innerHTML = errorBox(e);
-  }
+}
+
+// 前回の一覧をこのスマホに覚えておく（次に開いたとき、読み込みを待たずに先に出すため）
+function saveCache(key, value) {
+  try { localStorage.setItem("cache:" + key, JSON.stringify({ at: Date.now(), value })); } catch (e) { /* 保存できなくても動く */ }
+}
+function loadCache(key, maxAgeMs) {
+  try {
+    const c = JSON.parse(localStorage.getItem("cache:" + key) || "null");
+    if (c && Date.now() - c.at < maxAgeMs) return c.value;
+  } catch (e) { /* 読めなければ使わない */ }
+  return null;
 }
 
 // ---------- 申込フォーム ----------
@@ -780,10 +800,15 @@ async function main() {
       liff.login({ redirectUri: location.href });
       return;
     }
-    const me = await api("whoami");
+    // 前回の一覧（7日以内）があれば先に出し、裏で最新を読み込む
+    const cached = loadCache("events", 7 * 86400000);
+    renderTabs();
+    if (cached) renderEvents({ events: cached }, "", true);
+    const me = await api("init"); // 担当者かどうか＋イベント一覧を1回で受け取る
     setStaff(me);
     state.last = me.last;
-    go("events");
+    renderTabs();
+    if (state.tab === "events") renderEvents(me);
   } catch (e) {
     renderTabs();
     view.innerHTML = errorBox(e);
