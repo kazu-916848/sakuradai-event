@@ -63,6 +63,17 @@
   .dialog p { margin: 0 0 .4rem; white-space: pre-wrap; }
   .dialog input { margin-top: .2rem; }
 
+  /* ---------- 質問 ---------- */
+  fieldset.q { border: none; padding: 0; margin: .65rem 0 0; min-width: 0; }
+  fieldset.q legend { font-weight: bold; font-size: .95rem; padding: 0; }
+  label.choice { display: flex; align-items: center; gap: .5rem; font-weight: normal; margin-top: .35rem; padding: .4rem .55rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  label.choice input { width: 1.3rem; height: 1.3rem; flex: none; margin: 0; }
+  .pq { grid-column: 1 / -1; background: #f7f9f8; border-radius: 6px; padding: .1rem .5rem .5rem; }
+  .pq label:not(.choice) { margin-top: .4rem; }
+  .qedit { border: 1px solid var(--line); border-radius: 8px; padding: .6rem; margin-top: .6rem; background: #fafbfa; }
+  .qedit h3 { margin: 0; font-size: .95rem; }
+  .answers { font-size: .9rem; color: var(--text); }
+
   /* ---------- 名簿 ---------- */
   .roster-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .6rem; }
   .roster-head h1 { font-size: 1.15rem; margin: 0 0 .2rem; }
@@ -99,7 +110,7 @@
 </header>
 <nav id="tabs"></nav>
 <main id="view"><div class="spinner">読み込んでいます…</div></main>
-<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第9版</p>
+<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第10版</p>
 
 <script>
 // ▼ここを書き換える
@@ -109,6 +120,52 @@ const GAS_URL = 'https://script.google.com/macros/s/AKfycbz9djrb8oKq1ag8E7e505eF
 
 const state = { isStaff: false, isAdmin: false, depts: [], assignable: [], staffName: "", last: null, tab: "events", events: [], draft: null, maxPeople: 10 };
 const view = document.getElementById("view");
+
+// ---------- イベントごとの質問 ----------
+function appQs(ev) { return (ev.questions || []).filter(q => q.scope === "世帯"); }
+function perQs(ev) { return (ev.questions || []).filter(q => q.scope === "1人ずつ"); }
+
+// 質問1問分の入力欄。prefix は「app」（世帯の質問）か「p0」「p1」…（参加者ごと）
+function questionInput(q, value, prefix) {
+  const req = q.required ? `<span class="req">必須</span>` : "";
+  if (q.type === "記入") {
+    return `<label>${esc(q.text)}${req}</label><input data-qp="${prefix}" data-q="${esc(q.id)}" value="${esc(value || "")}">`;
+  }
+  const multi = q.type === "複数選ぶ";
+  const vals = multi ? (Array.isArray(value) ? value : []) : [value];
+  return `<fieldset class="q"><legend>${esc(q.text)}${req}${multi ? ` <span class="muted">（いくつでも）</span>` : ""}</legend>
+    ${q.options.map(o => `<label class="choice"><input type="${multi ? "checkbox" : "radio"}" name="${esc(prefix + "-" + q.id)}"
+      data-qp="${prefix}" data-q="${esc(q.id)}" value="${esc(o)}" ${vals.indexOf(o) >= 0 ? "checked" : ""}>${esc(o)}</label>`).join("")}
+  </fieldset>`;
+}
+
+function readAnswers(qs, prefix) {
+  const out = {};
+  qs.forEach(q => {
+    const els = Array.from(document.querySelectorAll(`[data-qp="${prefix}"]`)).filter(e => e.dataset.q === q.id);
+    if (q.type === "記入") {
+      const v = els[0] ? els[0].value.trim() : "";
+      if (v) out[q.id] = v;
+    } else if (q.type === "1つ選ぶ") {
+      const c = els.find(e => e.checked);
+      if (c) out[q.id] = c.value;
+    } else {
+      const v = els.filter(e => e.checked).map(e => e.value);
+      if (v.length) out[q.id] = v;
+    }
+  });
+  return out;
+}
+
+function answersLine(qs, ans) {
+  return qs.filter(q => ans && ans[q.id] != null && ans[q.id] !== "")
+    .map(q => `${q.text}：${Array.isArray(ans[q.id]) ? ans[q.id].join("、") : ans[q.id]}`).join("／");
+}
+
+function missingAnswers(qs, ans, who) {
+  return qs.filter(q => q.required && !(ans && ans[q.id] && (!Array.isArray(ans[q.id]) || ans[q.id].length)))
+    .map(q => `${who}「${q.text}」に答えてください。`);
+}
 
 // ---------- 文字の大きさ（中・大・特大。この端末に覚えておく） ----------
 const SIZES = [20, 23, 26];
@@ -296,7 +353,8 @@ function startApply(eventId) {
     event: ev,
     wait: ev.mode === "wait",
     name: last.name || "", address: last.address || "", phone: last.phone || "", note: "",
-    participants: [{ name: last.name || "", kind: "大人" }],
+    participants: [{ name: last.name || "", kind: "大人", answers: {} }],
+    answers: {},
   };
   showForm();
 }
@@ -331,6 +389,7 @@ function showForm(err) {
     <button class="secondary" id="add-person">＋ 参加者を追加</button>
     <p class="total" id="total"></p>
   </div>
+  ${appQs(ev).length ? `<div class="card"><h2>質問</h2>${appQs(ev).map(q => questionInput(q, (d.answers || {})[q.id], "app")).join("")}</div>` : ""}
   <div class="card">
     <label style="margin-top:0">備考</label>
     <textarea id="f-note" placeholder="連絡事項があればご記入ください">${esc(d.note)}</textarea>
@@ -341,9 +400,9 @@ function showForm(err) {
   renderPeople();
   document.getElementById("add-person").onclick = () => {
     readForm();
-    d.participants.push({ name: "", kind: "大人" });
+    d.participants.push({ name: "", kind: "大人", answers: {} });
     renderPeople();
-    const inputs = document.querySelectorAll("#people input");
+    const inputs = document.querySelectorAll("#people .person > input");
     inputs[inputs.length - 1].focus();
   };
   document.getElementById("to-confirm").onclick = () => { readForm(); confirmForm(); };
@@ -351,7 +410,7 @@ function showForm(err) {
   // 代表者の氏名を、1人目の参加者に写す（1人目が空か、前と同じ名前のとき）
   const nameInput = document.getElementById("f-name");
   nameInput.onchange = () => {
-    const first = document.querySelector("#people input");
+    const first = document.querySelector("#people .person > input");
     if (first && (!first.value || first.value === d.name)) first.value = nameInput.value;
     d.name = nameInput.value;
   };
@@ -367,6 +426,7 @@ function renderPeople() {
         ${KINDS.indexOf(p.kind) < 0 ? `<option value="" selected>区分を選ぶ</option>` : ""}${KINDS.map(k => `<option ${p.kind === k ? "selected" : ""}>${k}</option>`).join("")}
       </select>
       ${d.participants.length > 1 ? `<button class="remove" data-i="${i}" aria-label="削除">×</button>` : ""}
+      ${perQs(d.event).length ? `<div class="pq">${perQs(d.event).map(q => questionInput(q, (p.answers || {})[q.id], "p" + i)).join("")}</div>` : ""}
     </div>`).join("");
   box.querySelectorAll(".remove").forEach(b => b.onclick = () => {
     readForm();
@@ -392,12 +452,14 @@ function readForm() {
     d.proxy.route = document.getElementById("f-route").value;
     d.proxy.receivedAt = document.getElementById("f-received").value;
   }
-  const names = document.querySelectorAll("#people input");
-  const kinds = document.querySelectorAll("#people select");
+  const names = document.querySelectorAll("#people .person > input");
+  const kinds = document.querySelectorAll("#people .person > select");
   const before = d.participants;
   d.participants = Array.from(names).map((el, i) => ({
     name: el.value.trim(), kind: kinds[i].value, orig: !!(before[i] && before[i].orig),
+    answers: readAnswers(perQs(d.event), "p" + i),
   }));
+  d.answers = readAnswers(appQs(d.event), "app");
 }
 
 function confirmForm() {
@@ -408,6 +470,8 @@ function confirmForm() {
   if (!d.phone) problems.push("電話番号を入力してください。");
   // 空の参加者行は捨てる
   d.participants = d.participants.filter(p => p.name);
+  problems.push(...missingAnswers(appQs(d.event), d.answers, ""));
+  d.participants.forEach((p, i) => problems.push(...missingAnswers(perQs(d.event), p.answers, `${i + 1}人目（${p.name}）の`)));
   if (d.participants.some(p => KINDS.indexOf(p.kind) < 0)) problems.push("参加者の区分（大人・中学生・小学生・未就学児）を選んでください。");
   if (!d.participants.length) { problems.push("参加者を1人以上入力してください。"); d.participants = [{ name: "", kind: "大人" }]; }
   if (problems.length) { showForm(problems.join(" ")); return; }
@@ -423,8 +487,10 @@ function confirmForm() {
       <tr><th>代表者</th><td>${esc(d.name)}</td></tr>
       <tr><th>住所</th><td>${esc(d.address)}</td></tr>
       <tr><th>電話番号</th><td>${esc(d.phone)}</td></tr>
-      <tr><th>参加者</th><td>${d.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）`).join("<br>")}</td></tr>
+      <tr><th>参加者</th><td>${d.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
+        (answersLine(perQs(d.event), p.answers) ? `<br><span class="answers">　${esc(answersLine(perQs(d.event), p.answers))}</span>` : "")).join("<br>")}</td></tr>
       <tr><th>人数</th><td>${d.participants.length}人（${kindsText(d.participants)}）</td></tr>
+      ${answersLine(appQs(d.event), d.answers) ? `<tr><th>回答</th><td>${esc(answersLine(appQs(d.event), d.answers))}</td></tr>` : ""}
       ${d.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(d.note)}</td></tr>` : ""}
     </table>
   </div>
@@ -443,7 +509,7 @@ async function submitApply() {
   try {
     const r = await api("apply", {
       eventId: d.event.id, name: d.name, address: d.address, phone: d.phone, note: d.note,
-      participants: d.participants, allowWaitlist: d.wait,
+      participants: d.participants, answers: d.answers, allowWaitlist: d.wait,
     });
     state.last = { name: d.name, address: d.address, phone: d.phone };
     view.innerHTML = `<div class="card center">
@@ -480,7 +546,7 @@ async function submitUpdate() {
   try {
     const r = await api(d.proxy ? "staffUpdate" : "update", {
       id: d.appId, name: d.name, address: d.address, phone: d.phone, note: d.note,
-      participants: d.participants, allowWaitlist: d.allowWaitlist,
+      participants: d.participants, answers: d.answers, allowWaitlist: d.allowWaitlist,
     });
     if (d.proxy) {
       state.draft = null;
@@ -525,7 +591,7 @@ function startProxy(r) {
     event: r.event,
     proxy: { route: r.routes[0], receivedAt: nowLocal(), routes: r.routes },
     name: "", address: "", phone: "", note: "",
-    participants: [{ name: "", kind: "大人" }],
+    participants: [{ name: "", kind: "大人", answers: {} }], answers: {},
     allowWaitlist: false, allowDuplicate: false,
   };
   showForm();
@@ -536,7 +602,8 @@ function startProxyEdit(r, a) {
     appId: a.id, event: r.event, proxy: { route: a.route },
     wait: a.status === "キャンセル待ち", originalCount: a.count,
     name: a.name, address: a.address, phone: a.phone, note: a.note,
-    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true })),
+    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true, answers: p.answers || {} })),
+    answers: a.answers || {},
     allowWaitlist: false,
   };
   showForm();
@@ -551,7 +618,7 @@ async function submitProxy() {
     const r = await api("staffProxyApply", {
       eventId: d.event.id, route: d.proxy.route, receivedAt: d.proxy.receivedAt,
       name: d.name, address: d.address, phone: d.phone, note: d.note, participants: d.participants,
-      allowWaitlist: d.allowWaitlist, allowDuplicate: d.allowDuplicate,
+      answers: d.answers, allowWaitlist: d.allowWaitlist, allowDuplicate: d.allowDuplicate,
     });
     state.draft = null;
     showApplicants(d.event.id, `${d.name} 様（${r.count}人）を` +
@@ -579,7 +646,8 @@ function startEdit(a) {
     wait: a.status === "キャンセル待ち",
     originalCount: a.count,
     name: a.name, address: a.address, phone: a.phone, note: a.note,
-    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true })),
+    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true, answers: p.answers || {} })),
+    answers: a.answers || {},
     allowWaitlist: false,
   };
   showForm();
@@ -601,8 +669,10 @@ async function showMine() {
         <h2>${esc(a.event.name)}${badge}</h2>
         ${eventInfo(a.event)}
         <table class="summary">
-          <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）`).join("<br>")}</td></tr>
+          <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
+            (p.answersText ? `<br><span class="answers">　${esc(p.answersText)}</span>` : "")).join("<br>")}</td></tr>
           <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
+          ${a.answersText ? `<tr><th>回答</th><td>${esc(a.answersText)}</td></tr>` : ""}
           <tr><th>申込番号</th><td>${esc(a.id)}</td></tr>
         </table>
         ${a.eventCanceled ? "" : `<button class="secondary" data-edit="${esc(a.id)}">内容・人数を変更する</button>
@@ -671,19 +741,7 @@ async function showStaff(notice) {
     let html = notice ? `<div class="msg info">${esc(notice)}</div>` : "";
     html += `<p class="muted">${r.isAdmin ? "管理者として、すべての部のイベントを扱えます。" : `担当：${esc(r.depts.join("、"))}のイベントを扱えます。`}
       <button class="link" id="more-dept">別の部も担当する</button></p>`;
-    const deptOptions = r.assignable.map(d => `<option>${esc(d)}</option>`).join("");
-    html += `<div class="card"><details id="add-box"><summary>＋ イベントを登録する</summary>
-      <label>担当部<span class="req">必須</span></label>
-      <select id="e-dept">${r.assignable.length > 1 ? `<option value="">選んでください</option>` : ""}${deptOptions}</select>
-      <label>イベント名<span class="req">必須</span></label><input id="e-name">
-      <label>開催日<span class="req">必須</span></label><input id="e-date" type="date">
-      <label>時間</label><input id="e-time" placeholder="例：9:00〜12:00">
-      <label>場所</label><input id="e-place" placeholder="例：桜台自治会館">
-      <label>内容</label><textarea id="e-detail" placeholder="持ち物や注意事項など"></textarea>
-      <label>申込締切</label><input id="e-deadline" type="date">
-      <label>定員（人）</label><input id="e-cap" inputmode="numeric" placeholder="制限なしなら空欄">
-      <button class="primary" id="e-submit">登録する</button>
-    </details></div>`;
+    html += `<button class="primary" id="e-new">＋ イベントを登録する</button>`;
     if (!r.events.length) html += `<div class="card center muted">担当のイベントはまだありません。</div>`;
     r.events.forEach(ev => {
       const s = ev.summary;
@@ -691,7 +749,8 @@ async function showStaff(notice) {
       const capText = ev.capacity ? ` / 定員${ev.capacity}人` : " / 定員なし";
       let buttons = "";
       if (!ev.past && ev.status !== "中止") {
-        buttons = `<button class="secondary" data-cap="${esc(ev.id)}" data-current="${ev.capacity || ""}" data-people="${s.people}">定員を変更する</button>
+        buttons = `<button class="secondary" data-edit="${esc(ev.id)}">内容・質問を編集する</button>
+        <button class="secondary" data-cap="${esc(ev.id)}" data-current="${ev.capacity || ""}" data-people="${s.people}">定員を変更する</button>
         <div class="row-buttons">
           ${ev.status === "受付中"
             ? `<button class="secondary" data-status="締切" data-id="${esc(ev.id)}">締切にする</button>`
@@ -709,7 +768,9 @@ async function showStaff(notice) {
       </div>`;
     });
     view.innerHTML = html;
-    document.getElementById("e-submit").onclick = addEvent;
+    document.getElementById("e-new").onclick = () => showEventForm(null, r);
+    view.querySelectorAll("[data-edit]").forEach(b => b.onclick = () =>
+      showEventForm(r.events.find(ev => ev.id === b.dataset.edit), r));
     document.getElementById("more-dept").onclick = () => showStaffRegister();
     view.querySelectorAll("[data-list]").forEach(b => b.onclick = () => showApplicants(b.dataset.list));
     view.querySelectorAll("[data-status]").forEach(b => b.onclick = () => changeStatus(b.dataset.id, b.dataset.status, b));
@@ -719,19 +780,134 @@ async function showStaff(notice) {
   }
 }
 
-async function addEvent() {
-  const v = id => document.getElementById(id).value;
-  const btn = document.getElementById("e-submit");
+// ---------- イベントの登録・編集（担当者） ----------
+// ev が null なら新しく登録、あれば編集。r は担当者メニューの読み込み結果（選べる担当部など）
+function showEventForm(ev, r, err) {
+  const isNew = !ev;
+  const e = ev || { name: "", date: "", time: "", place: "", detail: "", deadline: "", dept: "", questions: [] };
+  if (!state.qdraft || state.qdraftFor !== (ev ? ev.id : "new")) {
+    state.qdraft = JSON.parse(JSON.stringify(e.questions || []));
+    state.qdraftFor = ev ? ev.id : "new";
+  }
+  const depts = r.assignable.slice();
+  if (e.dept && depts.indexOf(e.dept) < 0) depts.unshift(e.dept);
+  const applied = ev ? ev.summary.apps + ev.summary.waitApps : 0;
+  view.innerHTML = `${err ? errorBox(err) : ""}
+  <button class="link" id="ef-back">← 担当者メニューに戻る</button>
+  <div class="card">
+    <h2>${isNew ? "イベントを登録" : "イベントの内容を編集"}</h2>
+    <label>担当部<span class="req">必須</span></label>
+    <select id="e-dept">${depts.length > 1 && !e.dept ? `<option value="">選んでください</option>` : ""}${depts.map(d =>
+      `<option ${d === e.dept ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
+    <label>イベント名<span class="req">必須</span></label><input id="e-name" value="${esc(e.name)}">
+    <label>開催日<span class="req">必須</span></label><input id="e-date" type="date" value="${esc(e.date)}">
+    <label>時間</label><input id="e-time" value="${esc(e.time)}" placeholder="例：9:00〜12:00">
+    <label>場所</label><input id="e-place" value="${esc(e.place)}" placeholder="例：桜台自治会館">
+    <label>内容</label><textarea id="e-detail" placeholder="持ち物や注意事項など">${esc(e.detail)}</textarea>
+    <label>申込締切</label><input id="e-deadline" type="date" value="${esc(e.deadline)}">
+    ${isNew ? `<label>定員（人）</label><input id="e-cap" inputmode="numeric" placeholder="制限なしなら空欄">`
+      : `<p class="muted">定員は、担当者メニューの「定員を変更する」で変えます。</p>`}
+  </div>
+  <div class="card">
+    <h2>質問</h2>
+    <p class="muted">申込のときに答えてもらう質問です（${10}問まで）。なくても構いません。</p>
+    ${!isNew && applied ? `<p class="muted" style="color:var(--warn)">すでに申込があります。質問を削除すると、その答えは表示されなくなります。必須の質問を足すと、申込を変更するときに答えが必要になります。</p>` : ""}
+    <div id="qlist"></div>
+    <button class="secondary" id="q-add">＋ 質問を追加</button>
+  </div>
+  ${!isNew && applied ? `<div class="card">
+    <label class="choice"><input type="checkbox" id="e-notify">申込者（${applied}件）に変更を知らせる</label>
+    <p class="muted">日時・場所などを変えたときにチェックします。誤字の修正だけなら不要です。LINE以外の申込者の分は、担当者に「電話連絡のお願い」が届きます。</p>
+  </div>` : ""}
+  <button class="primary" id="ef-save">${isNew ? "登録する" : "保存する"}</button>`;
+  renderQuestions();
+  document.getElementById("ef-back").onclick = () => { state.qdraft = null; showStaff(); };
+  document.getElementById("q-add").onclick = () => {
+    readQuestionsForm();
+    if (state.qdraft.length >= 10) { alertBox("質問は10問までです。"); return; }
+    state.qdraft.push({ text: "", scope: "世帯", type: "1つ選ぶ", options: [], required: false });
+    renderQuestions();
+  };
+  document.getElementById("ef-save").onclick = () => saveEvent(ev, r);
+  window.scrollTo(0, 0);
+}
+
+function renderQuestions() {
+  const box = document.getElementById("qlist");
+  if (!state.qdraft.length) { box.innerHTML = `<p class="muted">（質問はありません）</p>`; return; }
+  box.innerHTML = state.qdraft.map((q, i) => `<div class="qedit" data-i="${i}">
+    <h3>${i + 1}問目</h3>
+    <label>質問文<span class="req">必須</span></label><input class="qe-text" value="${esc(q.text)}" placeholder="例：駐車場を使いますか">
+    <label>誰が答えるか</label>
+    <select class="qe-scope">
+      <option value="世帯" ${q.scope === "世帯" ? "selected" : ""}>申込（世帯）ごとに1回</option>
+      <option value="1人ずつ" ${q.scope === "1人ずつ" ? "selected" : ""}>参加者1人ずつ</option>
+    </select>
+    <label>答え方</label>
+    <select class="qe-type">${["記入", "1つ選ぶ", "複数選ぶ"].map(t => `<option ${q.type === t ? "selected" : ""}>${t}</option>`).join("")}</select>
+    ${q.type === "記入" ? "" : `<label>選択肢（1行に1つ）</label><textarea class="qe-opts" placeholder="例：\n使う\n使わない">${esc((q.options || []).join("\n"))}</textarea>`}
+    <label class="choice"><input type="checkbox" class="qe-req" ${q.required ? "checked" : ""}>必ず答えてもらう</label>
+    <div class="row-buttons">
+      ${i > 0 ? `<button class="secondary qe-up">↑ 上へ</button>` : ""}
+      <button class="danger qe-del">この質問を削除</button>
+    </div>
+  </div>`).join("");
+  box.querySelectorAll(".qe-type").forEach(sel => sel.onchange = () => { readQuestionsForm(); renderQuestions(); });
+  box.querySelectorAll(".qe-up").forEach(b => b.onclick = () => {
+    readQuestionsForm();
+    const i = Number(b.closest(".qedit").dataset.i);
+    const q = state.qdraft.splice(i, 1)[0];
+    state.qdraft.splice(i - 1, 0, q);
+    renderQuestions();
+  });
+  box.querySelectorAll(".qe-del").forEach(b => b.onclick = () => {
+    readQuestionsForm();
+    state.qdraft.splice(Number(b.closest(".qedit").dataset.i), 1);
+    renderQuestions();
+  });
+}
+
+function readQuestionsForm() {
+  document.querySelectorAll("#qlist .qedit").forEach(el => {
+    const q = state.qdraft[Number(el.dataset.i)];
+    q.text = el.querySelector(".qe-text").value.trim();
+    q.scope = el.querySelector(".qe-scope").value;
+    q.type = el.querySelector(".qe-type").value;
+    const opts = el.querySelector(".qe-opts");
+    if (opts) q.options = opts.value.split("\n").map(x => x.trim()).filter(Boolean);
+    q.required = el.querySelector(".qe-req").checked;
+  });
+}
+
+async function saveEvent(ev, r) {
+  readQuestionsForm();
+  const v = id => (document.getElementById(id) || {}).value || "";
+  const btn = document.getElementById("ef-save");
+  const notifyBox = document.getElementById("e-notify");
+  const body = {
+    dept: v("e-dept"), name: v("e-name"), date: v("e-date"), time: v("e-time"), place: v("e-place"),
+    detail: v("e-detail"), deadline: v("e-deadline"), questions: state.qdraft,
+  };
   btn.disabled = true;
   try {
-    await api("staffAddEvent", {
-      dept: v("e-dept"), name: v("e-name"), date: v("e-date"), time: v("e-time"), place: v("e-place"),
-      detail: v("e-detail"), deadline: v("e-deadline"), capacity: v("e-cap"),
-    });
-    showStaff("イベントを登録しました。参加者の画面に表示されます。");
+    if (!ev) {
+      await api("staffAddEvent", Object.assign(body, { capacity: v("e-cap") }));
+      state.qdraft = null;
+      showStaff("イベントを登録しました。参加者の画面に表示されます。");
+    } else {
+      const res = await api("staffUpdateEvent", Object.assign(body, { eventId: ev.id, notify: !!(notifyBox && notifyBox.checked) }));
+      state.qdraft = null;
+      let msg = "保存しました。";
+      if (res.changes.length) msg += `変わった項目：${res.changes.join("、")}。`;
+      if (notifyBox && notifyBox.checked) {
+        msg += res.changes.length
+          ? `${res.notified}件の申込者にLINEで知らせました。` + (res.phoned ? `LINE以外の${res.phoned}件は、電話連絡のお願いを担当者に送りました。` : "")
+          : "日時・場所などは変わっていないので、お知らせは送っていません。";
+      }
+      showStaff(msg);
+    }
   } catch (e) {
-    btn.disabled = false;
-    alertBox(e.message);
+    showEventForm(ev, r, e);
   }
 }
 
@@ -789,6 +965,7 @@ async function showApplicants(eventId, notice) {
       <div class="card"><h2>${esc(r.event.name)}</h2>${eventInfo(r.event)}
       <p class="total">参加決定 ${active.length}件・${people}人${people ? `（${kindsText(allActive)}）` : ""}${r.event.capacity ? ` / 定員${r.event.capacity}人` : ""}</p>
       ${waiting.length ? `<p class="meta" style="color:var(--warn)">キャンセル待ち ${waiting.length}件・${waitPeople}人</p>` : ""}
+      ${(r.summary || []).map(line => `<p class="meta">集計　${esc(line)}</p>`).join("")}
       <button class="secondary" id="to-roster">名簿（印刷用）を表示する</button>
       ${r.event.canProxy ? `<button class="primary" id="to-proxy">＋ 紙・電話・窓口の申込を登録</button>` : ""}</div>`;
     if (!r.applications.length) html += `<div class="card center muted">まだ申込はありません。</div>`;
@@ -807,8 +984,10 @@ async function showApplicants(eventId, notice) {
         <table class="summary">
           <tr><th>住所</th><td>${esc(a.address)}</td></tr>
           <tr><th>電話番号</th><td><a href="tel:${esc(a.phone)}">${esc(a.phone)}</a></td></tr>
-          <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）`).join("<br>")}</td></tr>
+          <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
+            (p.answersText ? `<br><span class="answers">　${esc(p.answersText)}</span>` : "")).join("<br>")}</td></tr>
           <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
+          ${a.answersText ? `<tr><th>回答</th><td>${esc(a.answersText)}</td></tr>` : ""}
           ${a.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(a.note)}</td></tr>` : ""}
           <tr><th>受付</th><td>${esc(a.created)}　${esc(a.id)}${a.proxy && a.enteredBy ? `<br>入力：${esc(a.enteredBy)}` : ""}</td></tr>
         </table>
@@ -842,29 +1021,32 @@ async function showApplicants(eventId, notice) {
 
 // ---------- 名簿（印刷用） ----------
 // 1人1行。同じ世帯の参加者は続けて並べ、代表者・住所・電話番号・備考は1回だけ書く
-function rosterRows(apps) {
+function rosterRows(apps, withAns) {
   let no = 1, html = "";
   apps.forEach(a => {
     const ps = a.participants.length ? a.participants : [{ name: a.name, kind: "" }];
     const span = ps.length;
     ps.forEach((p, i) => {
       html += `<tr class="${i === 0 ? "group-start" : ""}">
-        <td class="no">${no++}</td><td class="name">${esc(p.name)}</td><td class="kind">${esc(p.kind)}</td><td class="check">□</td>
+        <td class="no">${no++}</td><td class="name">${esc(p.name)}</td><td class="kind">${esc(p.kind)}</td>
+        ${withAns ? `<td>${esc(p.answersText || "")}</td>` : ""}<td class="check">□</td>
         ${i === 0 ? `<td rowspan="${span}" class="name">${esc(a.name)}</td><td rowspan="${span}">${esc(a.address)}</td>
-          <td rowspan="${span}" style="white-space:nowrap">${esc(a.phone)}</td><td rowspan="${span}">${a.proxy ? esc(a.route) + "受付　" : ""}${a.extra ? "追加分　" : ""}${esc(a.note)}</td>` : ""}
+          <td rowspan="${span}" style="white-space:nowrap">${esc(a.phone)}</td><td rowspan="${span}">${[a.proxy ? a.route + "受付" : "", a.extra ? "追加分" : "", a.answersText, a.note].filter(Boolean).map(esc).join("　")}</td>` : ""}
       </tr>`;
     });
   });
   return html;
 }
 
-function rosterTable(apps) {
+function rosterTable(apps, withAns) {
   if (!apps.length) return `<p class="muted">（なし）</p>`;
+  const cols = withAns
+    ? [["No", 4], ["氏名", 12], ["区分", 8], ["回答", 15], ["受付", 5], ["代表者", 11], ["住所", 17], ["電話番号", 11], ["備考", 17]]
+    : [["No", 5], ["氏名", 14], ["区分", 9], ["受付", 5], ["代表者", 13], ["住所", 23], ["電話番号", 13], ["備考", 18]];
   return `<table class="roster">
-    <colgroup><col style="width:5%"><col style="width:14%"><col style="width:9%"><col style="width:5%">
-      <col style="width:13%"><col style="width:23%"><col style="width:13%"><col style="width:18%"></colgroup>
-    <thead><tr><th>No</th><th>氏名</th><th>区分</th><th>受付</th><th>代表者</th><th>住所</th><th>電話番号</th><th>備考</th></tr></thead>
-    <tbody>${rosterRows(apps)}</tbody></table>`;
+    <colgroup>${cols.map(([, w]) => `<col style="width:${w}%">`).join("")}</colgroup>
+    <thead><tr>${cols.map(([h]) => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${rosterRows(apps, withAns)}</tbody></table>`;
 }
 
 function showRoster(r) {
@@ -875,6 +1057,7 @@ function showRoster(r) {
   const allActive = [].concat(...active.map(a => a.participants));
   const now = new Date();
   const made = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const withAns = perQs(ev).length > 0;
   const where = [ev.place ? `場所：${ev.place}` : "", ev.dept ? `担当：${ev.dept}` : ""].filter(Boolean).join("　");
   view.innerHTML = `<div class="no-print">
       <button class="link" id="back">← 申込者一覧に戻る</button>
@@ -886,9 +1069,10 @@ function showRoster(r) {
         <h1>${esc(ev.name)} 参加者名簿</h1>
         <p>開催日：${esc(ev.dateLabel)}${ev.time ? " " + esc(ev.time) : ""}　${esc(where)}</p>
         <p>参加決定 ${active.length}世帯・${people}人（${kindsText(allActive)}）　作成：${made}</p>
+        ${(r.summary || []).map(line => `<p>集計　${esc(line)}</p>`).join("")}
       </div>
-      ${rosterTable(active)}
-      ${waiting.length ? `<p class="roster-sub">キャンセル待ち（上から順番）</p>${rosterTable(waiting)}` : ""}
+      ${rosterTable(active, withAns)}
+      ${waiting.length ? `<p class="roster-sub">キャンセル待ち（上から順番）</p>${rosterTable(waiting, withAns)}` : ""}
     </div>`;
   document.getElementById("back").onclick = () => showApplicants(ev.id);
   document.getElementById("print").onclick = () => window.print();
