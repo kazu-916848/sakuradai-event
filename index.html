@@ -110,7 +110,7 @@
 </header>
 <nav id="tabs"></nav>
 <main id="view"><div class="spinner">読み込んでいます…</div></main>
-<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第10版</p>
+<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第11版</p>
 
 <script>
 // ▼ここを書き換える
@@ -120,6 +120,11 @@ const GAS_URL = 'https://script.google.com/macros/s/AKfycbz9djrb8oKq1ag8E7e505eF
 
 const state = { isStaff: false, isAdmin: false, depts: [], assignable: [], staffName: "", last: null, tab: "events", events: [], draft: null, maxPeople: 10 };
 const view = document.getElementById("view");
+
+// 必須・任意の印
+function reqMark(required) {
+  return required ? `<span class="req">必須</span>` : `<span class="muted" style="font-weight:normal;font-size:.8rem;margin-left:.2rem">任意</span>`;
+}
 
 // ---------- イベントごとの質問 ----------
 function appQs(ev) { return (ev.questions || []).filter(q => q.scope === "世帯"); }
@@ -379,8 +384,8 @@ function showForm(err) {
   html += `<div class="card">
     <h2>代表者</h2>
     <label>氏名<span class="req">必須</span></label><input id="f-name" value="${esc(d.name)}" autocomplete="name">
-    <label>住所<span class="req">必須</span></label><input id="f-address" value="${esc(d.address)}" placeholder="例：花巻市桜台1丁目2-3" autocomplete="street-address">
-    <label>電話番号<span class="req">必須</span></label><input id="f-phone" value="${esc(d.phone)}" inputmode="tel" placeholder="例：0198-12-3456" autocomplete="tel">
+    <label>住所${reqMark(ev.requireAddress !== false)}</label><input id="f-address" value="${esc(d.address)}" placeholder="例：花巻市桜台1丁目2-3" autocomplete="street-address">
+    <label>電話番号${reqMark(ev.requirePhone !== false)}</label><input id="f-phone" value="${esc(d.phone)}" inputmode="tel" placeholder="例：0198-12-3456" autocomplete="tel">
   </div>
   <div class="card">
     <h2>参加者</h2>
@@ -466,8 +471,8 @@ function confirmForm() {
   const d = state.draft;
   const problems = [];
   if (!d.name) problems.push("代表者の氏名を入力してください。");
-  if (!d.address) problems.push("住所を入力してください。");
-  if (!d.phone) problems.push("電話番号を入力してください。");
+  if (!d.address && d.event.requireAddress !== false) problems.push("住所を入力してください。");
+  if (!d.phone && d.event.requirePhone !== false) problems.push("電話番号を入力してください。");
   // 空の参加者行は捨てる
   d.participants = d.participants.filter(p => p.name);
   problems.push(...missingAnswers(appQs(d.event), d.answers, ""));
@@ -485,8 +490,8 @@ function confirmForm() {
     <table class="summary">
       ${d.proxy && !d.appId ? `<tr><th>受付</th><td>${esc(d.proxy.route)}　${esc((d.proxy.receivedAt || "今").replace("T", " "))}</td></tr>` : ""}
       <tr><th>代表者</th><td>${esc(d.name)}</td></tr>
-      <tr><th>住所</th><td>${esc(d.address)}</td></tr>
-      <tr><th>電話番号</th><td>${esc(d.phone)}</td></tr>
+      <tr><th>住所</th><td>${esc(d.address || "（入力なし）")}</td></tr>
+      <tr><th>電話番号</th><td>${esc(d.phone || "（入力なし）")}</td></tr>
       <tr><th>参加者</th><td>${d.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
         (answersLine(perQs(d.event), p.answers) ? `<br><span class="answers">　${esc(answersLine(perQs(d.event), p.answers))}</span>` : "")).join("<br>")}</td></tr>
       <tr><th>人数</th><td>${d.participants.length}人（${kindsText(d.participants)}）</td></tr>
@@ -784,7 +789,7 @@ async function showStaff(notice) {
 // ev が null なら新しく登録、あれば編集。r は担当者メニューの読み込み結果（選べる担当部など）
 function showEventForm(ev, r, err) {
   const isNew = !ev;
-  const e = ev || { name: "", date: "", time: "", place: "", detail: "", deadline: "", dept: "", questions: [] };
+  const e = ev || { name: "", date: "", time: "", place: "", detail: "", deadline: "", dept: "", questions: [], requireAddress: true, requirePhone: true };
   if (!state.qdraft || state.qdraftFor !== (ev ? ev.id : "new")) {
     state.qdraft = JSON.parse(JSON.stringify(e.questions || []));
     state.qdraftFor = ev ? ev.id : "new";
@@ -805,6 +810,10 @@ function showEventForm(ev, r, err) {
     <label>場所</label><input id="e-place" value="${esc(e.place)}" placeholder="例：桜台自治会館">
     <label>内容</label><textarea id="e-detail" placeholder="持ち物や注意事項など">${esc(e.detail)}</textarea>
     <label>申込締切</label><input id="e-deadline" type="date" value="${esc(e.deadline)}">
+    <label>申込で入力してもらう連絡先</label>
+    <label class="choice"><input type="checkbox" id="e-req-address" ${e.requireAddress !== false ? "checked" : ""}>住所を必須にする</label>
+    <label class="choice"><input type="checkbox" id="e-req-phone" ${e.requirePhone !== false ? "checked" : ""}>電話番号を必須にする</label>
+    <p class="muted">チェックを外すと、入力は任意になります（入れても入れなくても申し込めます）。</p>
     ${isNew ? `<label>定員（人）</label><input id="e-cap" inputmode="numeric" placeholder="制限なしなら空欄">`
       : `<p class="muted">定員は、担当者メニューの「定員を変更する」で変えます。</p>`}
   </div>
@@ -887,6 +896,8 @@ async function saveEvent(ev, r) {
   const body = {
     dept: v("e-dept"), name: v("e-name"), date: v("e-date"), time: v("e-time"), place: v("e-place"),
     detail: v("e-detail"), deadline: v("e-deadline"), questions: state.qdraft,
+    requireAddress: document.getElementById("e-req-address").checked,
+    requirePhone: document.getElementById("e-req-phone").checked,
   };
   btn.disabled = true;
   try {
@@ -983,7 +994,7 @@ async function showApplicants(eventId, notice) {
         <h2>${esc(a.name)} 様${badge}</h2>
         <table class="summary">
           <tr><th>住所</th><td>${esc(a.address)}</td></tr>
-          <tr><th>電話番号</th><td><a href="tel:${esc(a.phone)}">${esc(a.phone)}</a></td></tr>
+          <tr><th>電話番号</th><td>${a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : "（入力なし）"}</td></tr>
           <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
             (p.answersText ? `<br><span class="answers">　${esc(p.answersText)}</span>` : "")).join("<br>")}</td></tr>
           <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
