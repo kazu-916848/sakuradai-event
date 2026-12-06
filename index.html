@@ -110,7 +110,7 @@
 </header>
 <nav id="tabs"></nav>
 <main id="view"><div class="spinner">読み込んでいます…</div></main>
-<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第11版</p>
+<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第11.2版</p>
 
 <script>
 // ▼ここを書き換える
@@ -354,6 +354,7 @@ function loadCache(key, maxAgeMs) {
 function startApply(eventId) {
   const ev = state.events.find(x => x.id === eventId);
   const last = state.last || {};
+  state.touched = {};
   state.draft = {
     event: ev,
     wait: ev.mode === "wait",
@@ -383,9 +384,9 @@ function showForm(err) {
   }
   html += `<div class="card">
     <h2>代表者</h2>
-    <label>氏名<span class="req">必須</span></label><input id="f-name" value="${esc(d.name)}" autocomplete="name">
-    <label>住所${reqMark(ev.requireAddress !== false)}</label><input id="f-address" value="${esc(d.address)}" placeholder="例：花巻市桜台1丁目2-3" autocomplete="street-address">
-    <label>電話番号${reqMark(ev.requirePhone !== false)}</label><input id="f-phone" value="${esc(d.phone)}" inputmode="tel" placeholder="例：0198-12-3456" autocomplete="tel">
+    <label>氏名<span class="req">必須</span></label><input id="f-name" value="${esc(d.name)}" autocomplete="${d.proxy ? "off" : "name"}">
+    <label>住所${reqMark(ev.requireAddress !== false)}</label><input id="f-address" value="${esc(d.address)}" placeholder="例：花巻市桜台1丁目2-3" autocomplete="${d.proxy ? "off" : "street-address"}">
+    <label>電話番号${reqMark(ev.requirePhone !== false)}</label><input id="f-phone" value="${esc(d.phone)}" inputmode="tel" placeholder="例：0198-12-3456" autocomplete="${d.proxy ? "off" : "tel"}">
   </div>
   <div class="card">
     <h2>参加者</h2>
@@ -412,11 +413,14 @@ function showForm(err) {
   };
   document.getElementById("to-confirm").onclick = () => { readForm(); confirmForm(); };
   document.getElementById("back").onclick = () => d.proxy ? showApplicants(ev.id) : go(d.appId ? "mine" : "events");
-  // 代表者の氏名を、1人目の参加者に写す（1人目が空か、前と同じ名前のとき）
+  // 代表者の氏名を、1人目の参加者に写す。
+  // 1人目の欄を、この画面でまだ手で直していなければ上書きする
+  // （ブラウザが前に入れた名前を自動で入れていても、今の代表者の名前に置き換わる）
   const nameInput = document.getElementById("f-name");
-  nameInput.onchange = () => {
-    const first = document.querySelector("#people .person > input");
-    if (first && (!first.value || first.value === d.name)) first.value = nameInput.value;
+  const firstInput = () => document.querySelector("#people .person > input");
+  nameInput.oninput = nameInput.onchange = () => {
+    const first = firstInput();
+    if (first && (first.dataset.touched !== "1" || !first.value || first.value === d.name)) first.value = nameInput.value;
     d.name = nameInput.value;
   };
   window.scrollTo(0, 0);
@@ -426,7 +430,7 @@ function renderPeople() {
   const d = state.draft;
   const box = document.getElementById("people");
   box.innerHTML = d.participants.map((p, i) => `<div class="person">
-      <input data-i="${i}" value="${esc(p.name)}" placeholder="${i + 1}人目の氏名">
+      <input data-i="${i}" value="${esc(p.name)}" placeholder="${i + 1}人目の氏名" autocomplete="off">
       <select data-i="${i}">
         ${KINDS.indexOf(p.kind) < 0 ? `<option value="" selected>区分を選ぶ</option>` : ""}${KINDS.map(k => `<option ${p.kind === k ? "selected" : ""}>${k}</option>`).join("")}
       </select>
@@ -439,6 +443,14 @@ function renderPeople() {
     renderPeople();
   });
   box.querySelectorAll("select").forEach(s => s.onchange = () => { readForm(); updateTotal(); });
+  // 参加者の氏名を手で直したら印を付ける（代表者の名前で上書きしないため）
+  box.querySelectorAll(".person > input").forEach(el => {
+    if (state.touched && state.touched[el.dataset.i]) el.dataset.touched = "1";
+    el.addEventListener("input", () => {
+      el.dataset.touched = "1";
+      (state.touched = state.touched || {})[el.dataset.i] = true;
+    });
+  });
   updateTotal();
 }
 
@@ -592,6 +604,7 @@ function nowLocal() {
 }
 
 function startProxy(r) {
+  state.touched = {};
   state.draft = {
     event: r.event,
     proxy: { route: r.routes[0], receivedAt: nowLocal(), routes: r.routes },
@@ -603,6 +616,7 @@ function startProxy(r) {
 }
 
 function startProxyEdit(r, a) {
+  state.touched = { 0: true }; // 登録済みの参加者名は、代表者名を直しても上書きしない
   state.draft = {
     appId: a.id, event: r.event, proxy: { route: a.route },
     wait: a.status === "キャンセル待ち", originalCount: a.count,
@@ -645,6 +659,7 @@ async function submitProxy() {
 
 // わたしの申込から変更フォームを開く
 function startEdit(a) {
+  state.touched = { 0: true }; // 登録済みの参加者名は、代表者名を直しても上書きしない
   state.draft = {
     appId: a.id,
     event: a.event,
