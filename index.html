@@ -3,1129 +3,865 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>桜台自治会 イベント申込</title>
+<title>桜台自治会館 予約</title>
+<script>
+  // 文字の大きさ（前回選んだものを、画面が描かれる前に反映する）
+  (function () {
+    var size = 'l';
+    try { size = localStorage.getItem('kaikan_fs') || 'l'; } catch (e) {}
+    var px = { m: 17, l: 20, xl: 24 }[size] || 20;
+    document.documentElement.style.fontSize = px + 'px';
+    document.documentElement.className = 'fs-' + size;
+  })();
+</script>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <style>
-  /* 文字の大きさは html の font-size（初期 20px）を基準にした rem で決める。
-     画面右上の「文字」ボタンで 20／23／26px に切り替えられる */
-  :root { --main: #2e7d4f; --main-light: #e8f3ec; --line: #c9d0cc; --text: #1a1a1a; --sub: #555; --warn: #b3261e; }
-  html { font-size: 20px; -webkit-text-size-adjust: 100%; }
+  /* 文字の大きさはすべて rem（＝選んだ基本の大きさの何倍か）で決めている */
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 1rem; color: var(--text); background: #f6f7f6; line-height: 1.65; }
-  /* 見出し帯とタブは、文字を大きくしても折り返さないよう大きさを抑える */
-  header { background: var(--main); color: #fff; padding: 10px 12px; font-weight: bold; font-size: 18px; display: flex; align-items: center; gap: 8px; }
-  header .title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .size-switch { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: normal; flex: none; }
-  .size-switch button { border: 1px solid rgba(255,255,255,.7); background: transparent; color: #fff; border-radius: 6px; padding: 3px 7px; font-size: 14px; min-width: 34px; }
-  .size-switch button.on { background: #fff; color: var(--main); font-weight: bold; }
-  nav { display: flex; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
-  nav button { flex: 1; border: none; background: none; padding: .6rem .2rem; font-size: min(.95rem, 20px); white-space: nowrap; color: var(--sub); border-bottom: 4px solid transparent; }
-  nav button.active { color: var(--main); border-bottom-color: var(--main); font-weight: bold; }
-  main { padding: .6rem; max-width: 40rem; margin: 0 auto; }
-  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .75rem; margin-bottom: .6rem; }
-  .card h2 { font-size: 1.1rem; margin: 0 0 .3rem; line-height: 1.45; }
-  .meta { color: var(--sub); font-size: .95rem; margin: .1rem 0; }
-  .detail { white-space: pre-wrap; margin: .4rem 0; font-size: .95rem; }
-  .badge { display: inline-block; font-size: .8rem; padding: 0 .45rem; border-radius: 1rem; background: var(--main-light); color: var(--main); margin-left: .3rem; vertical-align: middle; font-weight: bold; }
-  .badge.off { background: #eee; color: var(--sub); }
-  .badge.warn { background: #fdecea; color: var(--warn); }
-  button.primary, button.secondary, button.danger { display: block; width: 100%; padding: .65rem; font-size: 1rem; border-radius: 8px; margin-top: .5rem; font-family: inherit; }
-  button.primary { background: var(--main); color: #fff; border: none; font-weight: bold; }
-  button.primary:disabled { background: #aab5ae; }
-  button.secondary { background: #fff; color: var(--main); border: 2px solid var(--main); font-weight: bold; }
-  button.danger { background: #fff; color: var(--warn); border: 2px solid var(--warn); font-weight: bold; }
-  .row-buttons { display: flex; gap: .4rem; }
-  .row-buttons button { margin-top: .5rem; }
-  label { display: block; font-weight: bold; margin-top: .65rem; font-size: .95rem; }
-  .req { color: var(--warn); font-size: .8rem; margin-left: .2rem; }
-  input, select, textarea { width: 100%; font-size: 1rem; padding: .5rem; border: 1px solid #aab3ae; border-radius: 6px; background: #fff; font-family: inherit; }
-  textarea { min-height: 4rem; }
-  /* 参加者1人分：1段目に氏名、2段目に区分と削除ボタン（文字を大きくしても氏名欄がつぶれないように） */
-  .person { display: grid; grid-template-columns: 1fr auto; gap: .3rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--line); }
-  .person:first-child { border-top: none; padding-top: 0; }
-  .person input { grid-column: 1 / -1; min-width: 0; }
-  .person select { min-width: 0; }
-  .person .remove { width: 2.6rem; border: 1px solid var(--line); background: #fff; border-radius: 6px; font-size: 1.1rem; color: var(--sub); }
-  .total { margin-top: .5rem; font-weight: bold; }
-  .msg { padding: .55rem .65rem; border-radius: 8px; margin-bottom: .6rem; }
-  .msg.error { background: #fdecea; color: var(--warn); }
-  .msg.info { background: var(--main-light); color: var(--main); }
-  .muted { color: var(--sub); font-size: .9rem; }
-  .center { text-align: center; }
-  table.summary { width: 100%; border-collapse: collapse; font-size: .95rem; margin-top: .3rem; }
-  table.summary th { text-align: left; color: var(--sub); font-weight: normal; width: 5.5em; vertical-align: top; padding: .15rem 0; }
-  table.summary td { padding: .15rem 0; }
-  .link { background: none; border: none; color: var(--main); text-decoration: underline; font-size: .95rem; padding: .4rem 0; font-family: inherit; }
-  details summary { font-weight: bold; color: var(--main); padding: .2rem 0; }
-  .spinner { text-align: center; color: var(--sub); padding: 2rem 0; }
-  .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: .8rem; z-index: 10; }
-  .dialog { background: #fff; border-radius: 12px; padding: 1rem .8rem .8rem; width: 100%; max-width: 26rem; }
-  .dialog p { margin: 0 0 .4rem; white-space: pre-wrap; }
-  .dialog input { margin-top: .2rem; }
+  html { font-size: 20px; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+         font-size: 1rem; line-height: 1.5; color: #222; background: #f5f5f5; }
+  /* 見出しの帯と文字の切り替えは、どの大きさでも画面に収まるよう固定の大きさにする */
+  header { background: #06c755; color: #fff; padding: 8px 10px; display: flex; align-items: center; gap: 6px; }
+  header .title { font-size: 19px; font-weight: bold; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fs { display: flex; align-items: center; gap: 3px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+  .fs button { font-size: 14px; padding: 3px 8px; border: 1px solid #fff; background: transparent; color: #fff; border-radius: 4px; }
+  .fs button.on { background: #fff; color: #06873b; font-weight: bold; }
+  .sync { font-size: .7rem; color: #666; text-align: right; margin: .3rem .7rem 0; min-height: 1em; }
+  section { background: #fff; margin: .5rem; padding: .6rem; border-radius: 8px; }
+  h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+  .note { font-size: .85rem; color: #666; }
+  .hidden { display: none !important; }
+  button { font-size: .95rem; padding: .4rem .6rem; border-radius: 6px; border: 1px solid #bbb; background: #fff; color: #222; font-family: inherit; }
+  button:disabled { opacity: .5; }
+  button.primary { background: #06c755; color: #fff; border: none; width: 100%; padding: .6rem; font-size: 1.05rem; font-weight: bold; }
 
-  /* ---------- 質問 ---------- */
-  fieldset.q { border: none; padding: 0; margin: .65rem 0 0; min-width: 0; }
-  fieldset.q legend { font-weight: bold; font-size: .95rem; padding: 0; }
-  label.choice { display: flex; align-items: center; gap: .5rem; font-weight: normal; margin-top: .35rem; padding: .4rem .55rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-  label.choice input { width: 1.3rem; height: 1.3rem; flex: none; margin: 0; }
-  .pq { grid-column: 1 / -1; background: #f7f9f8; border-radius: 6px; padding: .1rem .5rem .5rem; }
-  .pq label:not(.choice) { margin-top: .4rem; }
-  .qedit { border: 1px solid var(--line); border-radius: 8px; padding: .6rem; margin-top: .6rem; background: #fafbfa; }
-  .qedit h3 { margin: 0; font-size: .95rem; }
-  .answers { font-size: .9rem; color: var(--text); }
+  /* 色の意味 */
+  .c-free { background: #8fd9a8; } .c-temp { background: #f5c26b; }
+  .c-booked, .c-closed { background: #b5b5b5; } .c-out { background: #ececec; }
+  .legend { display: flex; flex-wrap: wrap; gap: .2rem .7rem; font-size: .8rem; color: #555; margin-bottom: .4rem; }
+  .legend i { display: inline-block; width: .8em; height: .8em; border-radius: 2px; vertical-align: -.05em; margin-right: 3px; }
 
-  /* ---------- 名簿 ---------- */
-  .roster-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .6rem; }
-  .roster-head h1 { font-size: 1.15rem; margin: 0 0 .2rem; }
-  .roster-head p { margin: 0; font-size: .85rem; }
-  table.roster { border-collapse: collapse; width: 100%; min-width: 46rem; table-layout: fixed; font-size: .85rem; margin-top: .5rem; }
-  table.roster td.name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  table.roster th, table.roster td { border: 1px solid #888; padding: .2rem .3rem; vertical-align: top; }
-  table.roster th { background: #eef2ef; white-space: nowrap; }
-  table.roster td.no, table.roster td.kind, table.roster td.check { text-align: center; white-space: nowrap; }
-  table.roster td.check { width: 2.5em; }
-  table.roster tr.group-start td { border-top: 2px solid #333; }
-  .roster-sub { font-weight: bold; margin: .8rem 0 0; font-size: .95rem; }
+  /* 2週間の一覧 */
+  .nav { display: flex; justify-content: space-between; gap: .4rem; margin-bottom: .4rem; }
+  .nav button { font-size: .85rem; }
+  .day { display: flex; align-items: center; gap: .3rem; padding: .3rem 0; border-bottom: 1px solid #f0f0f0; }
+  .day.tap { cursor: pointer; }
+  .day.active { background: #f0fbf4; }
+  .day .dl, .scale .dl { width: 4.6em; white-space: nowrap; flex-shrink: 0; font-size: .9rem; }
+  .bar { flex: 1; display: flex; gap: 1px; }
+  .bar span { flex: 1; height: 1.2rem; }
+  .bar span:first-child { border-radius: 3px 0 0 3px; } .bar span:last-child { border-radius: 0 3px 3px 0; }
+  .scale { display: flex; gap: .3rem; }
+  .scale .bar span { height: auto; font-size: .65rem; color: #888; overflow: visible; white-space: nowrap; }
+  .sat { color: #1a62c9; } .sun { color: #d33; }
 
-  @media print {
-    @page { size: A4 landscape; margin: 12mm; }
-    html { font-size: 12pt !important; }
-    body { background: #fff; }
-    header, nav, .no-print, .overlay { display: none !important; }
-    main { max-width: none; padding: 0; }
-    .roster-wrap { border: none; padding: 0; overflow: visible; }
-    table.roster { min-width: 0; font-size: 10pt; }
-    table.roster td.name { white-space: normal; }
-    table.roster tr { page-break-inside: avoid; }
-    table.roster thead { display: table-header-group; }
-  }
+  /* 1日の時間選択 */
+  .hours { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; }
+  .hours button { padding: .45rem .1rem; font-size: .9rem; text-align: center; border: 1px solid #ccc; line-height: 1.25; white-space: nowrap; letter-spacing: -.02em; }
+  .hours button.free { background: #e6f9ee; border-color: #8fd9a8; }
+  .hours button.sel { background: #06c755; color: #fff; border-color: #06c755; font-weight: bold; }
+  .hours button.busy { background: #f2f2f2; color: #999; }
+  .hours button small { display: block; font-size: .72rem; }
+  .picked { font-weight: bold; font-size: 1.1rem; margin: .5rem 0; min-height: 1.4em; }
+  label { display: block; margin: .5rem 0 .2rem; font-size: .9rem; }
+  textarea { resize: vertical; line-height: 1.4; }
+  input, select, textarea { width: 100%; font-size: 1rem; padding: .4rem; border: 1px solid #bbb; border-radius: 6px; background: #fff; font-family: inherit; }
+  .row-btns { display: flex; gap: .4rem; margin-top: .6rem; }
+  .row-btns button { flex: 1; }
+
+  .msg { margin: .5rem; padding: .5rem; border-radius: 6px; display: none; white-space: pre-wrap; }
+  .msg.ok { display: block; background: #e6f9ee; color: #06873b; }
+  .msg.ng { display: block; background: #fdecec; color: #c62828; }
+  .mine-item { border-bottom: 1px solid #eee; padding: .4rem 0; display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
+  .mine-item:last-child { border-bottom: none; }
+  .mine-item button { flex-shrink: 0; font-size: .85rem; }
+  .badge { font-size: .75rem; padding: 1px 6px; border-radius: 4px; margin-left: 4px; white-space: nowrap; }
+  .badge.temp { background: #fff3d6; } .badge.ok { background: #e6f9ee; color: #06873b; }
+
+  /* 担当者メニュー */
+  #staff { border: 2px solid #f0a040; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: .5rem; }
+  .fs-xl .tabs { grid-template-columns: 1fr 1fr; }
+  .tabs button { padding: .4rem .1rem; font-size: .85rem; white-space: nowrap; }
+  .tabs button.on { background: #f0a040; color: #fff; border-color: #f0a040; font-weight: bold; }
+  .card { border: 1px solid #e3e3e3; border-radius: 6px; padding: .4rem .5rem; margin-bottom: .4rem; font-size: .9rem; }
+  .card .when { font-weight: bold; font-size: 1rem; }
+  .card .sub { color: #555; margin-top: 2px; }
+  .card a { color: #1a62c9; }
+  .card .acts { display: flex; gap: .3rem; margin-top: .4rem; }
+  .card .acts button { flex: 1; padding: .4rem .2rem; font-size: .9rem; }
+  .card .acts button.ok { background: #06c755; color: #fff; border: none; }
+  .card .acts button.ng { color: #c62828; border-color: #e0a0a0; }
+  .route { font-size: .7rem; padding: 1px 5px; border-radius: 3px; background: #eee; margin-left: 4px; font-weight: normal; }
+  .two { display: flex; gap: .4rem; } .two > div { flex: 1; min-width: 0; }
+  .linkbtn { background: none; border: none; color: #1a62c9; padding: 0; font-size: .85rem; text-decoration: underline; }
 </style>
 </head>
 <body>
 <header>
-  <span class="title">桜台自治会 イベント申込</span>
-  <span class="size-switch" id="size-switch">文字
-    <button data-size="20">中</button><button data-size="23">大</button><button data-size="26">特大</button>
-  </span>
+  <div class="title">桜台自治会館 予約</div>
+  <div class="fs">文字
+    <button data-fs="m">中</button><button data-fs="l">大</button><button data-fs="xl">特大</button>
+  </div>
 </header>
-<nav id="tabs"></nav>
-<main id="view"><div class="spinner">読み込んでいます…</div></main>
-<p class="muted center no-print" style="margin:.4rem 0 1rem">画面の版：第11.2版</p>
+<div class="sync" id="sync"></div>
+<div id="msg" class="msg"></div>
+
+<section id="calendar">
+  <h2>空き状況（日付を押して時間を選ぶ）</h2>
+  <div class="legend">
+    <span><i class="c-free"></i>空き</span><span><i class="c-temp"></i>仮予約あり</span>
+    <span><i class="c-booked"></i>予約済み・休館</span><span><i class="c-out"></i>受付外</span>
+  </div>
+  <div class="nav">
+    <button id="prev">◀ 前の2週間</button>
+    <button id="next">次の2週間 ▶</button>
+  </div>
+  <div id="days" class="note">読み込み中…</div>
+</section>
+
+<section id="dayview" class="hidden">
+  <h2 id="day-title"></h2>
+  <p class="note">使い始める時間を押し、続けて最後の時間を押してください。（1時間だけなら1回押すだけ）</p>
+  <div class="hours" id="hours"></div>
+  <div class="picked" id="picked"></div>
+
+  <div id="form" class="hidden">
+    <label for="f-name">氏名・団体名</label>
+    <input id="f-name" maxlength="50" autocomplete="name">
+    <label for="f-purpose">用途（例：〇〇班 会合）</label>
+    <input id="f-purpose" maxlength="100">
+    <label for="f-people">人数</label>
+    <input id="f-people" type="number" inputmode="numeric" min="1" max="300">
+    <label for="f-phone">電話番号</label>
+    <input id="f-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
+    <label for="f-note">備考（任意）</label>
+    <textarea id="f-note" maxlength="200" rows="3" placeholder="例：机を並べたい、駐車場を使いたい など"></textarea>
+    <div class="row-btns">
+      <button id="f-submit" class="primary">仮予約する</button>
+    </div>
+    <p class="note">担当者が確認後、公式LINEで確定をお知らせします。</p>
+  </div>
+  <div class="row-btns"><button id="day-close">閉じる</button></div>
+</section>
+
+<section id="mine">
+  <h2>わたしの予約</h2>
+  <div id="mine-list" class="note">読み込み中…</div>
+</section>
+
+<section id="staff" class="hidden">
+  <h2>担当者メニュー <span id="staff-name" class="note"></span></h2>
+  <div class="tabs">
+    <button id="tab-pending" class="on">仮予約<span id="pending-count"></span></button>
+    <button id="tab-upcoming">確定済み</button>
+    <button id="tab-add">登録</button>
+    <button id="tab-print">予定表</button>
+  </div>
+  <div id="pane-pending"><p class="note">読み込み中…</p></div>
+  <div id="pane-upcoming" class="hidden"></div>
+  <div id="pane-add" class="hidden">
+    <p class="note">紙・電話で受けた予約や休館日を登録します（「確定」として登録されます）。</p>
+    <label for="a-route">種類</label>
+    <select id="a-route"><option>紙</option><option>電話</option><option>休館</option></select>
+    <label for="a-date">利用日</label>
+    <input id="a-date" type="date">
+    <div class="two">
+      <div><label for="a-start">開始</label><select id="a-start"></select></div>
+      <div><label for="a-end">終了</label><select id="a-end"></select></div>
+    </div>
+    <div id="a-detail">
+      <label for="a-name">氏名・団体名</label>
+      <input id="a-name" maxlength="50">
+      <label for="a-purpose">用途</label>
+      <input id="a-purpose" maxlength="100">
+      <div class="two">
+        <div><label for="a-people">人数</label><input id="a-people" type="number" inputmode="numeric" min="1" max="300"></div>
+        <div><label for="a-phone">電話番号</label><input id="a-phone" type="tel" inputmode="tel" maxlength="20"></div>
+      </div>
+    </div>
+    <label for="a-note">備考（任意）</label>
+    <textarea id="a-note" maxlength="200" rows="2"></textarea>
+    <label for="a-memo">担当者メモ（任意・担当者だけが見る）</label>
+    <input id="a-memo" maxlength="100">
+    <div class="row-btns"><button id="a-submit" class="primary">登録する</button></div>
+  </div>
+  <div id="pane-print" class="hidden">
+    <p class="note">1か月分の予定表を、前半（1〜15日）と後半（16日〜月末）の2ページ（A4横）のPDFにします。自治会館に貼り出す予定表として印刷できます（電話番号は載りません）。</p>
+    <label for="p-month">月</label>
+    <select id="p-month"></select>
+    <div class="row-btns"><button id="p-submit" class="primary">PDFを作る</button></div>
+    <div id="p-result" class="hidden">
+      <p class="note">PDFができました。開いた画面の共有ボタンから、印刷やファイルへの保存ができます。</p>
+      <div class="row-btns"><button id="p-open">PDFを開く</button></div>
+    </div>
+    <p class="note">作成には10〜20秒ほどかかります。PDFは役員のGoogleドライブ「自治会館予定表」フォルダに保存され、リンクを知っている人が見られる設定になります。</p>
+  </div>
+</section>
+
+<section id="staff-join" class="hidden">
+  <h2>担当者の登録</h2>
+  <p class="note">役員会で決めた合言葉を入力すると、この画面に担当者メニューが表示されます。</p>
+  <label for="j-name">氏名</label>
+  <input id="j-name" maxlength="30">
+  <label for="j-code">合言葉</label>
+  <input id="j-code" maxlength="50" autocomplete="off">
+  <div class="row-btns"><button id="j-submit" class="primary">担当者として登録</button></div>
+</section>
+
+<section><p class="note" id="contact"></p>
+  <button id="join-link" class="linkbtn hidden">担当者の方はこちら</button></section>
 
 <script>
-// ▼ここを書き換える
-const LIFF_ID = '2012762102-HWxsyghx';
-const GAS_URL = 'https://script.google.com/macros/s/AKfycbz9djrb8oKq1ag8E7e505eFn8BEtFnhYhb-JaXA1GbuZ2bEQTUPr5GD0bD7zAFf5_uU/exec';
-// ▲ここまで
+// ▼▼ ここを自分の値に書きかえる ▼▼
+const LIFF_ID = '2012746015-iBvVwsZ9';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbxsM-kbSBSXusyGRjd0B-pjgUWB5VEofw_8RG2DJJjW5EZragk6yjE9JV2bILhwblTJ/exec';
+// ▲▲ ここまで ▲▲
 
-const state = { isStaff: false, isAdmin: false, depts: [], assignable: [], staffName: "", last: null, tab: "events", events: [], draft: null, maxPeople: 10 };
-const view = document.getElementById("view");
+const DAYS = 14;
+const CACHE_KEY = 'kaikan_state_v1';
+const STATE_TEXT = { free: '空き', temp: '仮予約あり', booked: '予約済み', closed: '休館', out: '受付外' };
 
-// 必須・任意の印
-function reqMark(required) {
-  return required ? `<span class="req">必須</span>` : `<span class="muted" style="font-weight:normal;font-size:.8rem;margin-left:.2rem">任意</span>`;
-}
+let idToken = null;
+let startDate = null;
+let today = null;
+let info = null;        // 開館時刻など（open, close, maxHours）
+let dayMap = {};        // 日付 → 時間ごとの状態
+let curDate = null;     // 選択中の日
+let sel = null;         // 選択中の時間 { start, end }（end は終了時刻）
+let staffData = null;   // 担当者用の一覧
+let gotFresh = false;   // サーバーから最新の内容を受け取ったか
 
-// ---------- イベントごとの質問 ----------
-function appQs(ev) { return (ev.questions || []).filter(q => q.scope === "世帯"); }
-function perQs(ev) { return (ev.questions || []).filter(q => q.scope === "1人ずつ"); }
+const $ = (id) => document.getElementById(id);
+const hh = (h) => `${h}:00`;
 
-// 質問1問分の入力欄。prefix は「app」（世帯の質問）か「p0」「p1」…（参加者ごと）
-function questionInput(q, value, prefix) {
-  const req = q.required ? `<span class="req">必須</span>` : "";
-  if (q.type === "記入") {
-    return `<label>${esc(q.text)}${req}</label><input data-qp="${prefix}" data-q="${esc(q.id)}" value="${esc(value || "")}">`;
-  }
-  const multi = q.type === "複数選ぶ";
-  const vals = multi ? (Array.isArray(value) ? value : []) : [value];
-  return `<fieldset class="q"><legend>${esc(q.text)}${req}${multi ? ` <span class="muted">（いくつでも）</span>` : ""}</legend>
-    ${q.options.map(o => `<label class="choice"><input type="${multi ? "checkbox" : "radio"}" name="${esc(prefix + "-" + q.id)}"
-      data-qp="${prefix}" data-q="${esc(q.id)}" value="${esc(o)}" ${vals.indexOf(o) >= 0 ? "checked" : ""}>${esc(o)}</label>`).join("")}
-  </fieldset>`;
-}
+// ---- 日付の計算（日本時間で yyyy-mm-dd） ----
+function todayStr() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
+function addDays(s, n) { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dayOfWeek(s) { return new Date(s + 'T00:00:00Z').getUTCDay(); }
+function label(s) { const [, m, d] = s.split('-'); return `${Number(m)}/${Number(d)}（${'日月火水木金土'[dayOfWeek(s)]}）`; }
 
-function readAnswers(qs, prefix) {
-  const out = {};
-  qs.forEach(q => {
-    const els = Array.from(document.querySelectorAll(`[data-qp="${prefix}"]`)).filter(e => e.dataset.q === q.id);
-    if (q.type === "記入") {
-      const v = els[0] ? els[0].value.trim() : "";
-      if (v) out[q.id] = v;
-    } else if (q.type === "1つ選ぶ") {
-      const c = els.find(e => e.checked);
-      if (c) out[q.id] = c.value;
-    } else {
-      const v = els.filter(e => e.checked).map(e => e.value);
-      if (v.length) out[q.id] = v;
-    }
-  });
-  return out;
-}
-
-function answersLine(qs, ans) {
-  return qs.filter(q => ans && ans[q.id] != null && ans[q.id] !== "")
-    .map(q => `${q.text}：${Array.isArray(ans[q.id]) ? ans[q.id].join("、") : ans[q.id]}`).join("／");
-}
-
-function missingAnswers(qs, ans, who) {
-  return qs.filter(q => q.required && !(ans && ans[q.id] && (!Array.isArray(ans[q.id]) || ans[q.id].length)))
-    .map(q => `${who}「${q.text}」に答えてください。`);
-}
-
-// ---------- 文字の大きさ（中・大・特大。この端末に覚えておく） ----------
-const SIZES = [20, 23, 26];
-function applySize(px) {
-  document.documentElement.style.fontSize = px + "px";
-  document.querySelectorAll("#size-switch button").forEach(b => b.classList.toggle("on", b.dataset.size === String(px)));
-  try { localStorage.setItem("fontSize", String(px)); } catch (e) { /* 保存できない環境でも表示は変える */ }
-}
-(function initSize() {
-  let px = SIZES[0];
-  try { px = Number(localStorage.getItem("fontSize")) || SIZES[0]; } catch (e) { /* 読めなければ「中」 */ }
-  if (SIZES.indexOf(px) < 0) px = SIZES[0];
-  applySize(px);
-  document.querySelectorAll("#size-switch button").forEach(b => b.onclick = () => applySize(Number(b.dataset.size)));
-})();
-
-// ---------- 共通 ----------
-// 参加者の区分（「子ども」は第6版までの古いデータの表示用）
-const KINDS = ["大人", "中学生", "小学生", "未就学児"];
-function kindsText(list) {
-  const order = KINDS.concat("子ども");
-  const text = order.map(k => [k, list.filter(p => p.kind === k).length])
-    .filter(([, n]) => n).map(([k, n]) => `${k}${n}人`).join("・");
-  return text || "0人";
-}
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-async function api(action, data) {
-  const idToken = liff.getIDToken();
-  if (!idToken) throw new Error("LINEのログイン情報が取れませんでした。画面を閉じて開き直してください。");
-  const res = await fetch(GAS_URL, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(Object.assign({}, data || {}, { action, idToken })),
-  });
-  const json = await res.json();
-  if (!json.ok) {
-    const err = new Error(json.error || "エラーが起きました。");
-    err.data = json;
-    throw err;
-  }
-  return json;
-}
-
-function loading(text) {
-  view.innerHTML = `<div class="spinner">${esc(text || "読み込んでいます…")}</div>`;
-}
-
-function errorBox(e) {
-  return `<div class="msg error">${esc(e && e.message ? e.message : e)}</div>`;
-}
-
-// 画面の中に出す確認・入力・お知らせ。
-// （ブラウザ標準のダイアログはサイトのアドレスが表示されるため使わない）
-// 戻り値：確認 → true／false、入力 → 入力した文字／null、お知らせ → true
-function dialog({ message, okText = "OK", cancelText = null, danger = false, input = null }) {
-  return new Promise(resolve => {
-    const ov = document.createElement("div");
-    ov.className = "overlay";
-    ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
-      <p>${esc(message)}</p>
-      ${input ? `<input id="dlg-input" value="${esc(input.value || "")}" placeholder="${esc(input.placeholder || "")}"${input.numeric ? ' inputmode="numeric"' : ""}>` : ""}
-      <div class="row-buttons">
-        ${cancelText ? `<button class="secondary" id="dlg-cancel">${esc(cancelText)}</button>` : ""}
-        <button class="${danger ? "danger" : "primary"}" id="dlg-ok">${esc(okText)}</button>
-      </div>
-    </div>`;
-    document.body.appendChild(ov);
-    const field = ov.querySelector("#dlg-input");
-    const close = value => { ov.remove(); resolve(value); };
-    ov.querySelector("#dlg-ok").onclick = () => close(input ? field.value : true);
-    const cancel = ov.querySelector("#dlg-cancel");
-    if (cancel) cancel.onclick = () => close(input ? null : false);
-    if (field) field.focus();
-  });
-}
-const alertBox = message => dialog({ message });
-const confirmBox = (message, okText, danger) => dialog({ message, okText: okText || "はい", cancelText: "やめる", danger });
-
-function badgeClass(s) {
-  if (s === "受付中") return "badge";
-  if (s === "残りわずか") return "badge warn";
-  return "badge off";
-}
-
-function renderTabs() {
-  const tabs = [["events", "イベント"], ["mine", "わたしの申込"]];
-  if (state.isStaff) tabs.push(["staff", "担当者"]);
-  const nav = document.getElementById("tabs");
-  nav.innerHTML = tabs.map(([k, label]) =>
-    `<button data-tab="${k}" class="${state.tab === k ? "active" : ""}">${label}</button>`).join("");
-  nav.querySelectorAll("button").forEach(b => b.onclick = () => go(b.dataset.tab));
-}
-
-function go(tab) {
-  state.tab = tab;
-  renderTabs();
+function showMsg(text, isError) {
+  const el = $('msg');
+  el.textContent = text;
+  el.className = 'msg ' + (isError ? 'ng' : 'ok');
   window.scrollTo(0, 0);
-  if (tab === "events") showEvents();
-  else if (tab === "mine") showMine();
-  else if (tab === "staff") showStaff();
+}
+function clearMsg() { $('msg').className = 'msg'; }
+function setSync(text) { $('sync').textContent = text || ''; }
+
+// ---- 文字の大きさ ----
+function setFontSize(size) {
+  const px = { m: 17, l: 20, xl: 24 }[size] || 20;
+  document.documentElement.style.fontSize = px + 'px';
+  document.documentElement.className = 'fs-' + size;
+  try { localStorage.setItem('kaikan_fs', size); } catch (e) {}
+  document.querySelectorAll('.fs button').forEach((b) => b.classList.toggle('on', b.dataset.fs === size));
+}
+function currentFontSize() {
+  return (document.documentElement.className.match(/fs-(\w+)/) || [])[1] || 'l';
 }
 
-function eventInfo(ev) {
-  let html = `<p class="meta">📅 ${esc(ev.dateLabel)}${ev.time ? " " + esc(ev.time) : ""}</p>`;
-  if (ev.place) html += `<p class="meta">📍 ${esc(ev.place)}</p>`;
-  if (ev.dept) html += `<p class="meta">👥 担当：${esc(ev.dept)}</p>`;
-  return html;
-}
-
-function setStaff(info) {
-  state.isStaff = !!info.isStaff;
-  state.isAdmin = !!info.isAdmin;
-  state.depts = info.depts || [];
-  state.assignable = info.assignable || [];
-}
-
-// ---------- イベント一覧 ----------
-async function showEvents(notice) {
-  loading();
+// ---- 前回の内容（このスマホに保存。担当者用の個人情報は保存しない） ----
+function loadCache() {
   try {
-    renderEvents(await api("events"), notice);
-  } catch (e) {
-    view.innerHTML = errorBox(e);
-  }
-}
-
-// イベント一覧を描く。stale＝前回の一覧（最新を読み込み中）を仮に出すとき
-function renderEvents(r, notice, stale) {
-    state.events = r.events;
-    if (!stale) saveCache("events", r.events);
-    let html = notice ? `<div class="msg info">${esc(notice)}</div>` : "";
-    if (stale) html += `<div class="msg info">前回の一覧を表示しています。最新の情報を読み込み中です…</div>`;
-    if (!r.events.length) html += `<div class="card center muted">いま受け付けているイベントはありません。</div>`;
-    r.events.forEach(ev => {
-      let foot = "";
-      if (ev.deadlineLabel) foot += `申込締切：${esc(ev.deadlineLabel)}　`;
-      if (ev.capacity) foot += `定員${ev.capacity}人（残り${ev.remaining}人）`;
-      if (ev.waiting) foot += `　キャンセル待ち${ev.waiting}組`;
-      // 自分の申込の状態と、イベントの受付状態を並べて出す（申込済みでも満員などがわかるように）
-      let badges = "";
-      if (ev.applied === "申込") badges += `<span class="badge">申込済み</span>`;
-      else if (ev.applied === "キャンセル待ち") badges += `<span class="badge warn">キャンセル待ち中</span>`;
-      if (!ev.applied || ev.state !== "受付中") badges += `<span class="${badgeClass(ev.state)}">${esc(ev.state)}</span>`;
-      let button = "";
-      if (stale) {
-        button = "";
-      } else if (!ev.applied && ev.mode === "apply") {
-        button = `<button class="primary" data-apply="${esc(ev.id)}">申し込む</button>`;
-      } else if (!ev.applied && ev.mode === "wait") {
-        button = `<p class="muted">${ev.state === "満員" ? "定員に達しています。" : "キャンセル待ちの方がいます。"}キャンセル待ちで申し込むと、取り消しが出たときに申し込んだ順に繰り上がります。</p>
-          <button class="secondary" data-apply="${esc(ev.id)}">キャンセル待ちで申し込む</button>`;
-      }
-      html += `<div class="card">
-        <h2>${esc(ev.name)}${badges}</h2>
-        ${eventInfo(ev)}
-        ${ev.detail ? `<p class="detail">${esc(ev.detail)}</p>` : ""}
-        ${foot ? `<p class="muted">${foot}</p>` : ""}
-        ${button}
-      </div>`;
-    });
-    view.innerHTML = html;
-    view.querySelectorAll("[data-apply]").forEach(b => b.onclick = () => startApply(b.dataset.apply));
-}
-
-// 前回の一覧をこのスマホに覚えておく（次に開いたとき、読み込みを待たずに先に出すため）
-function saveCache(key, value) {
-  try { localStorage.setItem("cache:" + key, JSON.stringify({ at: Date.now(), value })); } catch (e) { /* 保存できなくても動く */ }
-}
-function loadCache(key, maxAgeMs) {
-  try {
-    const c = JSON.parse(localStorage.getItem("cache:" + key) || "null");
-    if (c && Date.now() - c.at < maxAgeMs) return c.value;
-  } catch (e) { /* 読めなければ使わない */ }
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    if (c && c.avail && c.avail.today === todayStr()) return c; // 日付が変わっていたら使わない
+  } catch (e) {}
   return null;
 }
-
-// ---------- 申込フォーム ----------
-function startApply(eventId) {
-  const ev = state.events.find(x => x.id === eventId);
-  const last = state.last || {};
-  state.touched = {};
-  state.draft = {
-    event: ev,
-    wait: ev.mode === "wait",
-    name: last.name || "", address: last.address || "", phone: last.phone || "", note: "",
-    participants: [{ name: last.name || "", kind: "大人", answers: {} }],
-    answers: {},
-  };
-  showForm();
-}
-
-function showForm(err) {
-  const d = state.draft, ev = d.event;
-  let html = err ? errorBox(err) : "";
-  if (d.proxy) html += `<div class="msg info">${d.appId ? "代理申込の変更です。" : "LINE以外（紙・電話・窓口）で受け付けた申込を、代わりに登録します。"}</div>`;
-  else if (d.appId) html += `<div class="msg info">申込内容の変更です。参加者の追加・削除、氏名や区分の修正ができます。${d.wait ? "<br>キャンセル待ちの順番は変わりません。" : ""}</div>`;
-  else if (d.wait) html += `<div class="msg info">キャンセル待ちでのお申し込みになります。</div>`;
-  html += `<div class="card"><h2>${esc(ev.name)}</h2>${eventInfo(ev)}</div>`;
-  if (d.proxy && !d.appId) {
-    html += `<div class="card">
-      <h2>受付</h2>
-      <label>受付経路<span class="req">必須</span></label>
-      <select id="f-route">${d.proxy.routes.map(x => `<option ${d.proxy.route === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
-      <label>受け付けた日時</label>
-      <input id="f-received" type="datetime-local" value="${esc(d.proxy.receivedAt)}" max="${esc(nowLocal())}">
-      <p class="muted">紙を受け取った日時などを入れると、その日時で順番が決まります。</p>
-    </div>`;
-  }
-  html += `<div class="card">
-    <h2>代表者</h2>
-    <label>氏名<span class="req">必須</span></label><input id="f-name" value="${esc(d.name)}" autocomplete="${d.proxy ? "off" : "name"}">
-    <label>住所${reqMark(ev.requireAddress !== false)}</label><input id="f-address" value="${esc(d.address)}" placeholder="例：花巻市桜台1丁目2-3" autocomplete="${d.proxy ? "off" : "street-address"}">
-    <label>電話番号${reqMark(ev.requirePhone !== false)}</label><input id="f-phone" value="${esc(d.phone)}" inputmode="tel" placeholder="例：0198-12-3456" autocomplete="${d.proxy ? "off" : "tel"}">
-  </div>
-  <div class="card">
-    <h2>参加者</h2>
-    <p class="muted">同じ世帯で一緒に参加する方を全員入れてください。別の世帯の方は、それぞれお申し込みください。</p>
-    <div id="people"></div>
-    <button class="secondary" id="add-person">＋ 参加者を追加</button>
-    <p class="total" id="total"></p>
-  </div>
-  ${appQs(ev).length ? `<div class="card"><h2>質問</h2>${appQs(ev).map(q => questionInput(q, (d.answers || {})[q.id], "app")).join("")}</div>` : ""}
-  <div class="card">
-    <label style="margin-top:0">備考</label>
-    <textarea id="f-note" placeholder="連絡事項があればご記入ください">${esc(d.note)}</textarea>
-  </div>
-  <button class="primary" id="to-confirm">入力内容を確認する</button>
-  <button class="link" id="back">← ${d.proxy ? "申込者一覧に戻る" : d.appId ? "わたしの申込に戻る" : "イベント一覧に戻る"}</button>`;
-  view.innerHTML = html;
-  renderPeople();
-  document.getElementById("add-person").onclick = () => {
-    readForm();
-    d.participants.push({ name: "", kind: "大人", answers: {} });
-    renderPeople();
-    const inputs = document.querySelectorAll("#people .person > input");
-    inputs[inputs.length - 1].focus();
-  };
-  document.getElementById("to-confirm").onclick = () => { readForm(); confirmForm(); };
-  document.getElementById("back").onclick = () => d.proxy ? showApplicants(ev.id) : go(d.appId ? "mine" : "events");
-  // 代表者の氏名を、1人目の参加者に写す。
-  // 1人目の欄を、この画面でまだ手で直していなければ上書きする
-  // （ブラウザが前に入れた名前を自動で入れていても、今の代表者の名前に置き換わる）
-  const nameInput = document.getElementById("f-name");
-  const firstInput = () => document.querySelector("#people .person > input");
-  nameInput.oninput = nameInput.onchange = () => {
-    const first = firstInput();
-    if (first && (first.dataset.touched !== "1" || !first.value || first.value === d.name)) first.value = nameInput.value;
-    d.name = nameInput.value;
-  };
-  window.scrollTo(0, 0);
-}
-
-function renderPeople() {
-  const d = state.draft;
-  const box = document.getElementById("people");
-  box.innerHTML = d.participants.map((p, i) => `<div class="person">
-      <input data-i="${i}" value="${esc(p.name)}" placeholder="${i + 1}人目の氏名" autocomplete="off">
-      <select data-i="${i}">
-        ${KINDS.indexOf(p.kind) < 0 ? `<option value="" selected>区分を選ぶ</option>` : ""}${KINDS.map(k => `<option ${p.kind === k ? "selected" : ""}>${k}</option>`).join("")}
-      </select>
-      ${d.participants.length > 1 ? `<button class="remove" data-i="${i}" aria-label="削除">×</button>` : ""}
-      ${perQs(d.event).length ? `<div class="pq">${perQs(d.event).map(q => questionInput(q, (p.answers || {})[q.id], "p" + i)).join("")}</div>` : ""}
-    </div>`).join("");
-  box.querySelectorAll(".remove").forEach(b => b.onclick = () => {
-    readForm();
-    d.participants.splice(Number(b.dataset.i), 1);
-    renderPeople();
-  });
-  box.querySelectorAll("select").forEach(s => s.onchange = () => { readForm(); updateTotal(); });
-  // 参加者の氏名を手で直したら印を付ける（代表者の名前で上書きしないため）
-  box.querySelectorAll(".person > input").forEach(el => {
-    if (state.touched && state.touched[el.dataset.i]) el.dataset.touched = "1";
-    el.addEventListener("input", () => {
-      el.dataset.touched = "1";
-      (state.touched = state.touched || {})[el.dataset.i] = true;
-    });
-  });
-  updateTotal();
-}
-
-function updateTotal() {
-  const ps = state.draft.participants;
-  document.getElementById("total").textContent = `合計 ${ps.length}人（${kindsText(ps)}）`;
-}
-
-function readForm() {
-  const d = state.draft;
-  d.name = document.getElementById("f-name").value.trim();
-  d.address = document.getElementById("f-address").value.trim();
-  d.phone = document.getElementById("f-phone").value.trim();
-  d.note = document.getElementById("f-note").value.trim();
-  if (d.proxy && !d.appId) {
-    d.proxy.route = document.getElementById("f-route").value;
-    d.proxy.receivedAt = document.getElementById("f-received").value;
-  }
-  const names = document.querySelectorAll("#people .person > input");
-  const kinds = document.querySelectorAll("#people .person > select");
-  const before = d.participants;
-  d.participants = Array.from(names).map((el, i) => ({
-    name: el.value.trim(), kind: kinds[i].value, orig: !!(before[i] && before[i].orig),
-    answers: readAnswers(perQs(d.event), "p" + i),
-  }));
-  d.answers = readAnswers(appQs(d.event), "app");
-}
-
-function confirmForm() {
-  const d = state.draft;
-  const problems = [];
-  if (!d.name) problems.push("代表者の氏名を入力してください。");
-  if (!d.address && d.event.requireAddress !== false) problems.push("住所を入力してください。");
-  if (!d.phone && d.event.requirePhone !== false) problems.push("電話番号を入力してください。");
-  // 空の参加者行は捨てる
-  d.participants = d.participants.filter(p => p.name);
-  problems.push(...missingAnswers(appQs(d.event), d.answers, ""));
-  d.participants.forEach((p, i) => problems.push(...missingAnswers(perQs(d.event), p.answers, `${i + 1}人目（${p.name}）の`)));
-  if (d.participants.some(p => KINDS.indexOf(p.kind) < 0)) problems.push("参加者の区分（大人・中学生・小学生・未就学児）を選んでください。");
-  if (!d.participants.length) { problems.push("参加者を1人以上入力してください。"); d.participants = [{ name: "", kind: "大人" }]; }
-  if (problems.length) { showForm(problems.join(" ")); return; }
-
-  const submitLabel = d.appId ? "この内容に変更する" : d.proxy ? "この内容で登録する" : "この内容で申し込む";
-  const changeNote = d.appId && d.participants.length !== d.originalCount
-    ? `<br><b>人数が${d.originalCount}人から${d.participants.length}人に変わります。</b>` : "";
-  view.innerHTML = `<div class="msg info">まだ${d.appId ? "変更" : "申し込み"}は終わっていません。内容を確かめて「${submitLabel}」を押してください。${!d.appId && d.wait ? "<br><b>キャンセル待ちでのお申し込みです。</b>" : ""}${changeNote}</div>
-  <div class="card">
-    <h2>${esc(d.event.name)}</h2>${eventInfo(d.event)}
-    <table class="summary">
-      ${d.proxy && !d.appId ? `<tr><th>受付</th><td>${esc(d.proxy.route)}　${esc((d.proxy.receivedAt || "今").replace("T", " "))}</td></tr>` : ""}
-      <tr><th>代表者</th><td>${esc(d.name)}</td></tr>
-      <tr><th>住所</th><td>${esc(d.address || "（入力なし）")}</td></tr>
-      <tr><th>電話番号</th><td>${esc(d.phone || "（入力なし）")}</td></tr>
-      <tr><th>参加者</th><td>${d.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
-        (answersLine(perQs(d.event), p.answers) ? `<br><span class="answers">　${esc(answersLine(perQs(d.event), p.answers))}</span>` : "")).join("<br>")}</td></tr>
-      <tr><th>人数</th><td>${d.participants.length}人（${kindsText(d.participants)}）</td></tr>
-      ${answersLine(appQs(d.event), d.answers) ? `<tr><th>回答</th><td>${esc(answersLine(appQs(d.event), d.answers))}</td></tr>` : ""}
-      ${d.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(d.note)}</td></tr>` : ""}
-    </table>
-  </div>
-  <button class="primary" id="submit">${submitLabel}</button>
-  <button class="secondary" id="fix">入力に戻って直す</button>`;
-  document.getElementById("fix").onclick = () => showForm();
-  document.getElementById("submit").onclick = d.proxy && !d.appId ? submitProxy : d.appId ? submitUpdate : submitApply;
-  window.scrollTo(0, 0);
-}
-
-async function submitApply() {
-  const d = state.draft;
-  const btn = document.getElementById("submit");
-  btn.disabled = true;
-  btn.textContent = "送信しています…";
+function saveCache(st) {
   try {
-    const r = await api("apply", {
-      eventId: d.event.id, name: d.name, address: d.address, phone: d.phone, note: d.note,
-      participants: d.participants, answers: d.answers, allowWaitlist: d.wait,
-    });
-    state.last = { name: d.name, address: d.address, phone: d.phone };
-    view.innerHTML = `<div class="card center">
-      <h2>${r.waitlisted ? `キャンセル待ち（${r.position}番目）で<br>受け付けました` : "お申し込みを受け付けました"}</h2>
-      <p>${esc(d.event.name)}<br>${esc(d.event.dateLabel)}</p>
-      ${r.waitlisted ? `<p>参加できることになったら、公式LINEでお知らせします。</p>` : ""}
-      <p class="muted">申込番号：${esc(r.id)}</p>
-      <p class="muted">${r.notified ? "公式LINEに受付のお知らせを送りました。" : "お知らせを送れませんでしたが、お申し込みは受け付けています。"}</p>
-    </div>
-    <button class="secondary" id="done">イベント一覧に戻る</button>`;
-    document.getElementById("done").onclick = () => go("events");
-    state.draft = null;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ avail: st.avail, mine: st.mine, staff: st.staff }));
+  } catch (e) {}
+}
+
+// ---- GASとの通信 ----
+async function getJson(url) {
+  const res = await fetch(url);
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error);
+  return j;
+}
+async function post(data) {
+  // text/plain で送ると、ブラウザの事前確認（CORS）が起きずGASで受け取れる。
+  // from / days は、操作のあとに最新の空き状況を一緒に返してもらうため
+  const body = { from: startDate, days: DAYS, ...data, idToken };
+  const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(body) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error);
+  return j;
+}
+
+/** サーバーから届いた画面の内容をまとめて表示する */
+function applyState(st, fromCache) {
+  if (st.avail) renderCalendar(st.avail);
+  if (st.mine) renderMine(st.mine);
+  if (st.staff) renderStaffHeader(st.staff, fromCache);
+  if (st.staffList) renderStaff(st.staffList);
+  if (!fromCache) {
+    gotFresh = true;
+    if (startDate === today) saveCache(st);
+  }
+}
+
+/** 最新の内容を読み直す（1回の通信で全部） */
+async function refresh() {
+  setSync('更新中…');
+  try {
+    applyState(await post({ action: 'init' }));
+    setSync('');
   } catch (e) {
-    // 送信の間に定員を超えた場合は、キャンセル待ちでよいか確かめて送り直す
-    if (e.data && e.data.needWaitlist && !d.wait) {
-      if (await confirmBox(e.message, "キャンセル待ちで申し込む")) {
-        d.wait = true;
-        submitApply();
-      } else {
-        go("events");
-      }
-      return;
-    }
-    showForm(e);
+    setSync('');
+    showMsg('読み込めませんでした：' + e.message, true);
   }
 }
 
-// 申込内容の変更を送る
-async function submitUpdate() {
-  const d = state.draft;
-  const btn = document.getElementById("submit");
-  btn.disabled = true;
-  btn.textContent = "送信しています…";
-  try {
-    const r = await api(d.proxy ? "staffUpdate" : "update", {
-      id: d.appId, name: d.name, address: d.address, phone: d.phone, note: d.note,
-      participants: d.participants, answers: d.answers, allowWaitlist: d.allowWaitlist,
+// ---- 2週間の一覧 ----
+function renderCalendar(j) {
+  today = j.today;
+  info = { open: j.open, close: j.close, maxHours: j.maxHours };
+  if (j.contact) $('contact').textContent = 'お問い合わせ：' + j.contact;
+  dayMap = {};
+  const box = $('days');
+  box.textContent = '';
+  box.className = '';
+
+  // 目盛り（3時間ごと）
+  const scale = document.createElement('div');
+  scale.className = 'scale';
+  const sp = document.createElement('div');
+  sp.className = 'dl';
+  const sbar = document.createElement('div');
+  sbar.className = 'bar';
+  for (let h = j.open; h < j.close; h++) {
+    const s = document.createElement('span');
+    s.textContent = h % 3 === 0 ? String(h) : '';
+    sbar.appendChild(s);
+  }
+  scale.append(sp, sbar);
+  box.appendChild(scale);
+
+  j.days.forEach((day) => {
+    dayMap[day.date] = day.hours;
+    const row = document.createElement('div');
+    row.className = 'day';
+    row.dataset.date = day.date;
+    if (day.date === curDate) row.classList.add('active');
+    const dl = document.createElement('div');
+    dl.className = 'dl';
+    dl.textContent = label(day.date);
+    const w = dayOfWeek(day.date);
+    if (w === 6) dl.classList.add('sat');
+    if (w === 0) dl.classList.add('sun');
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    day.hours.forEach((st) => {
+      const s = document.createElement('span');
+      s.className = 'c-' + st;
+      bar.appendChild(s);
     });
-    if (d.proxy) {
-      state.draft = null;
-      showApplicants(d.event.id, `${d.name} 様の申込を変更しました。` +
-        (r.extra ? `追加の${r.extra.count}人はキャンセル待ち（${r.extra.position}番目）です。` : ""));
-      return;
+    row.append(dl, bar);
+    if (day.hours.includes('free')) {
+      row.classList.add('tap');
+      row.onclick = () => openDay(day.date);
     }
-    state.last = { name: d.name, address: d.address, phone: d.phone };
-    view.innerHTML = `<div class="card center">
-      <h2>申込内容を変更しました</h2>
-      <p>${esc(d.event.name)}<br>${esc(d.event.dateLabel)}</p>
-      <p>${r.waitlisted ? "参加者" : "参加決定"} ${r.count}人（${esc(r.breakdown)}）${r.waitlisted ? `<br>キャンセル待ち（${r.position}番目）` : ""}</p>
-      ${r.extra ? `<p>追加の${r.extra.count}人（${esc(r.extra.names.join("、"))}）は<br><b>キャンセル待ち（${r.extra.position}番目）</b>です。<br>参加が決まったら公式LINEでお知らせします。</p>` : ""}
-      <p class="muted">${r.notified ? "公式LINEに変更のお知らせを送りました。" : "お知らせを送れませんでしたが、変更は済んでいます。"}</p>
-    </div>
-    <button class="secondary" id="done">わたしの申込に戻る</button>`;
-    document.getElementById("done").onclick = () => go("mine");
-    state.draft = null;
-  } catch (e) {
-    // 追加した人が定員に入りきらないときは、追加分だけキャンセル待ちにしてよいか確かめて送り直す
-    if (e.data && e.data.needWaitlist && !d.allowWaitlist) {
-      if (await confirmBox(e.message, "追加分をキャンセル待ちにする")) {
-        d.allowWaitlist = true;
-        submitUpdate();
-      } else {
-        showForm();
-      }
-      return;
-    }
-    showForm(e);
-  }
-}
-
-// ---------- 代理申込（担当者が紙・電話・窓口の申込を登録） ----------
-function nowLocal() {
-  const d = new Date(), p = n => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function startProxy(r) {
-  state.touched = {};
-  state.draft = {
-    event: r.event,
-    proxy: { route: r.routes[0], receivedAt: nowLocal(), routes: r.routes },
-    name: "", address: "", phone: "", note: "",
-    participants: [{ name: "", kind: "大人", answers: {} }], answers: {},
-    allowWaitlist: false, allowDuplicate: false,
-  };
-  showForm();
-}
-
-function startProxyEdit(r, a) {
-  state.touched = { 0: true }; // 登録済みの参加者名は、代表者名を直しても上書きしない
-  state.draft = {
-    appId: a.id, event: r.event, proxy: { route: a.route },
-    wait: a.status === "キャンセル待ち", originalCount: a.count,
-    name: a.name, address: a.address, phone: a.phone, note: a.note,
-    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true, answers: p.answers || {} })),
-    answers: a.answers || {},
-    allowWaitlist: false,
-  };
-  showForm();
-}
-
-async function submitProxy() {
-  const d = state.draft;
-  const btn = document.getElementById("submit");
-  btn.disabled = true;
-  btn.textContent = "登録しています…";
-  try {
-    const r = await api("staffProxyApply", {
-      eventId: d.event.id, route: d.proxy.route, receivedAt: d.proxy.receivedAt,
-      name: d.name, address: d.address, phone: d.phone, note: d.note, participants: d.participants,
-      answers: d.answers, allowWaitlist: d.allowWaitlist, allowDuplicate: d.allowDuplicate,
-    });
-    state.draft = null;
-    showApplicants(d.event.id, `${d.name} 様（${r.count}人）を` +
-      (r.waitlisted ? `キャンセル待ち（${r.position}番目）で登録しました。` : "登録しました。参加決定です。") +
-      "本人へのお知らせは届かないので、必要なら電話などでお伝えください。");
-  } catch (e) {
-    // 二重登録の確認・キャンセル待ちの確認は、了承されたら送り直す
-    if (e.data && e.data.needConfirmDuplicate && !d.allowDuplicate) {
-      if (await confirmBox(e.message, "登録する")) { d.allowDuplicate = true; submitProxy(); } else { showForm(); }
-      return;
-    }
-    if (e.data && e.data.needWaitlist && !d.allowWaitlist) {
-      if (await confirmBox(e.message, "キャンセル待ちで登録する")) { d.allowWaitlist = true; submitProxy(); } else { showForm(); }
-      return;
-    }
-    showForm(e);
-  }
-}
-
-// わたしの申込から変更フォームを開く
-function startEdit(a) {
-  state.touched = { 0: true }; // 登録済みの参加者名は、代表者名を直しても上書きしない
-  state.draft = {
-    appId: a.id,
-    event: a.event,
-    wait: a.status === "キャンセル待ち",
-    originalCount: a.count,
-    name: a.name, address: a.address, phone: a.phone, note: a.note,
-    participants: a.participants.map(p => ({ name: p.name, kind: p.kind, orig: true, answers: p.answers || {} })),
-    answers: a.answers || {},
-    allowWaitlist: false,
-  };
-  showForm();
-}
-
-// ---------- わたしの申込 ----------
-async function showMine() {
-  loading();
-  try {
-    const r = await api("mine");
-    let html = "";
-    if (!r.applications.length) html += `<div class="card center muted">開催前のお申し込みはありません。</div>`;
-    r.applications.forEach(a => {
-      let badge = "";
-      if (a.eventCanceled) badge = `<span class="badge warn">中止</span>`;
-      else if (a.status === "キャンセル待ち") badge = `<span class="badge warn">${a.extra ? "追加分・" : ""}キャンセル待ち ${a.position}番目</span>`;
-      else badge = `<span class="badge">参加決定</span>`;
-      html += `<div class="card">
-        <h2>${esc(a.event.name)}${badge}</h2>
-        ${eventInfo(a.event)}
-        <table class="summary">
-          <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
-            (p.answersText ? `<br><span class="answers">　${esc(p.answersText)}</span>` : "")).join("<br>")}</td></tr>
-          <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
-          ${a.answersText ? `<tr><th>回答</th><td>${esc(a.answersText)}</td></tr>` : ""}
-          <tr><th>申込番号</th><td>${esc(a.id)}</td></tr>
-        </table>
-        ${a.eventCanceled ? "" : `<button class="secondary" data-edit="${esc(a.id)}">内容・人数を変更する</button>
-          <button class="danger" data-cancel="${esc(a.id)}">この申込を取り消す</button>`}
-      </div>`;
-    });
-    html += `<p class="muted">人数を増やせるのは申込締切までです。定員に入りきらないときは、追加した方だけがキャンセル待ちになります。減らす・名前を直すなどの変更は、開催日の前日までできます。</p>`;
-    if (!state.isStaff) html += `<p class="center"><button class="link" id="staff-reg">担当者の方はこちら</button></p>`;
-    view.innerHTML = html;
-    view.querySelectorAll("[data-edit]").forEach(b => b.onclick = () =>
-      startEdit(r.applications.find(a => a.id === b.dataset.edit)));
-    view.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => {
-      if (!(await confirmBox("この申込を取り消します。よろしいですか？", "取り消す", true))) return;
-      b.disabled = true;
-      try {
-        await api("cancel", { id: b.dataset.cancel });
-        showMine();
-      } catch (e) {
-        b.disabled = false;
-        alertBox(e.message);
-      }
-    });
-    const reg = document.getElementById("staff-reg");
-    if (reg) reg.onclick = () => showStaffRegister();
-  } catch (e) {
-    view.innerHTML = errorBox(e);
-  }
-}
-
-// ---------- 担当者登録 ----------
-function showStaffRegister(err) {
-  const more = state.isStaff;
-  view.innerHTML = `${err ? errorBox(err) : ""}<div class="card">
-    <h2>${more ? "別の部の担当者としても登録" : "担当者の登録"}</h2>
-    <p class="muted">${more
-      ? `いまの担当：${esc(state.depts.join("、"))}。もう1つの部の合言葉を入れると、その部のイベントも扱えるようになります。`
-      : "所属する部の合言葉（部の役員から聞いたもの）を入れると、その部のイベントを扱う「担当者」タブが出るようになります。"}</p>
-    <label>お名前</label><input id="s-name" value="${esc(state.staffName || "")}">
-    <label>合言葉</label><input id="s-code" autocomplete="off">
-    <button class="primary" id="s-submit">登録する</button>
-  </div>
-  <button class="link" id="back">← 戻る</button>`;
-  document.getElementById("back").onclick = () => go(more ? "staff" : "mine");
-  document.getElementById("s-submit").onclick = async () => {
-    try {
-      const name = document.getElementById("s-name").value;
-      const r = await api("staffRegister", { name, code: document.getElementById("s-code").value });
-      setStaff(r);
-      state.staffName = name;
-      state.tab = "staff";
-      renderTabs();
-      showStaff(`${r.registered}の担当者として登録しました。`);
-    } catch (e) {
-      showStaffRegister(e);
-    }
-  };
-}
-
-// ---------- 担当者メニュー ----------
-async function showStaff(notice) {
-  loading();
-  try {
-    const r = await api("staffEvents");
-    setStaff(r);
-    if (!r.isStaff) { go("mine"); return; }
-    let html = notice ? `<div class="msg info">${esc(notice)}</div>` : "";
-    html += `<p class="muted">${r.isAdmin ? "管理者として、すべての部のイベントを扱えます。" : `担当：${esc(r.depts.join("、"))}のイベントを扱えます。`}
-      <button class="link" id="more-dept">別の部も担当する</button></p>`;
-    html += `<button class="primary" id="e-new">＋ イベントを登録する</button>`;
-    if (!r.events.length) html += `<div class="card center muted">担当のイベントはまだありません。</div>`;
-    r.events.forEach(ev => {
-      const s = ev.summary;
-      if (!ev.dept) ev.dept = "（未設定：シートで担当部を入れてください）";
-      const capText = ev.capacity ? ` / 定員${ev.capacity}人` : " / 定員なし";
-      let buttons = "";
-      if (!ev.past && ev.status !== "中止") {
-        buttons = `<button class="secondary" data-edit="${esc(ev.id)}">内容・質問を編集する</button>
-        <button class="secondary" data-cap="${esc(ev.id)}" data-current="${ev.capacity || ""}" data-people="${s.people}">定員を変更する</button>
-        <div class="row-buttons">
-          ${ev.status === "受付中"
-            ? `<button class="secondary" data-status="締切" data-id="${esc(ev.id)}">締切にする</button>`
-            : `<button class="secondary" data-status="受付中" data-id="${esc(ev.id)}">受付に戻す</button>`}
-          <button class="danger" data-status="中止" data-id="${esc(ev.id)}">中止にする</button>
-        </div>`;
-      }
-      html += `<div class="card">
-        <h2>${esc(ev.name)}<span class="${badgeClass(ev.state)}">${esc(ev.state)}</span></h2>
-        ${eventInfo(ev)}
-        <p class="meta">参加決定 ${s.apps}件・${s.people}人${s.people ? `（${esc(s.breakdown)}）` : ""}${capText}</p>
-        ${s.waitApps ? `<p class="meta" style="color:var(--warn)">キャンセル待ち ${s.waitApps}件・${s.waitPeople}人</p>` : ""}
-        <button class="secondary" data-list="${esc(ev.id)}">申込者を見る</button>
-        ${buttons}
-      </div>`;
-    });
-    view.innerHTML = html;
-    document.getElementById("e-new").onclick = () => showEventForm(null, r);
-    view.querySelectorAll("[data-edit]").forEach(b => b.onclick = () =>
-      showEventForm(r.events.find(ev => ev.id === b.dataset.edit), r));
-    document.getElementById("more-dept").onclick = () => showStaffRegister();
-    view.querySelectorAll("[data-list]").forEach(b => b.onclick = () => showApplicants(b.dataset.list));
-    view.querySelectorAll("[data-status]").forEach(b => b.onclick = () => changeStatus(b.dataset.id, b.dataset.status, b));
-    view.querySelectorAll("[data-cap]").forEach(b => b.onclick = () => changeCapacity(b));
-  } catch (e) {
-    view.innerHTML = errorBox(e);
-  }
-}
-
-// ---------- イベントの登録・編集（担当者） ----------
-// ev が null なら新しく登録、あれば編集。r は担当者メニューの読み込み結果（選べる担当部など）
-function showEventForm(ev, r, err) {
-  const isNew = !ev;
-  const e = ev || { name: "", date: "", time: "", place: "", detail: "", deadline: "", dept: "", questions: [], requireAddress: true, requirePhone: true };
-  if (!state.qdraft || state.qdraftFor !== (ev ? ev.id : "new")) {
-    state.qdraft = JSON.parse(JSON.stringify(e.questions || []));
-    state.qdraftFor = ev ? ev.id : "new";
-  }
-  const depts = r.assignable.slice();
-  if (e.dept && depts.indexOf(e.dept) < 0) depts.unshift(e.dept);
-  const applied = ev ? ev.summary.apps + ev.summary.waitApps : 0;
-  view.innerHTML = `${err ? errorBox(err) : ""}
-  <button class="link" id="ef-back">← 担当者メニューに戻る</button>
-  <div class="card">
-    <h2>${isNew ? "イベントを登録" : "イベントの内容を編集"}</h2>
-    <label>担当部<span class="req">必須</span></label>
-    <select id="e-dept">${depts.length > 1 && !e.dept ? `<option value="">選んでください</option>` : ""}${depts.map(d =>
-      `<option ${d === e.dept ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
-    <label>イベント名<span class="req">必須</span></label><input id="e-name" value="${esc(e.name)}">
-    <label>開催日<span class="req">必須</span></label><input id="e-date" type="date" value="${esc(e.date)}">
-    <label>時間</label><input id="e-time" value="${esc(e.time)}" placeholder="例：9:00〜12:00">
-    <label>場所</label><input id="e-place" value="${esc(e.place)}" placeholder="例：桜台自治会館">
-    <label>内容</label><textarea id="e-detail" placeholder="持ち物や注意事項など">${esc(e.detail)}</textarea>
-    <label>申込締切</label><input id="e-deadline" type="date" value="${esc(e.deadline)}">
-    <label>申込で入力してもらう連絡先</label>
-    <label class="choice"><input type="checkbox" id="e-req-address" ${e.requireAddress !== false ? "checked" : ""}>住所を必須にする</label>
-    <label class="choice"><input type="checkbox" id="e-req-phone" ${e.requirePhone !== false ? "checked" : ""}>電話番号を必須にする</label>
-    <p class="muted">チェックを外すと、入力は任意になります（入れても入れなくても申し込めます）。</p>
-    ${isNew ? `<label>定員（人）</label><input id="e-cap" inputmode="numeric" placeholder="制限なしなら空欄">`
-      : `<p class="muted">定員は、担当者メニューの「定員を変更する」で変えます。</p>`}
-  </div>
-  <div class="card">
-    <h2>質問</h2>
-    <p class="muted">申込のときに答えてもらう質問です（${10}問まで）。なくても構いません。</p>
-    ${!isNew && applied ? `<p class="muted" style="color:var(--warn)">すでに申込があります。質問を削除すると、その答えは表示されなくなります。必須の質問を足すと、申込を変更するときに答えが必要になります。</p>` : ""}
-    <div id="qlist"></div>
-    <button class="secondary" id="q-add">＋ 質問を追加</button>
-  </div>
-  ${!isNew && applied ? `<div class="card">
-    <label class="choice"><input type="checkbox" id="e-notify">申込者（${applied}件）に変更を知らせる</label>
-    <p class="muted">日時・場所などを変えたときにチェックします。誤字の修正だけなら不要です。LINE以外の申込者の分は、担当者に「電話連絡のお願い」が届きます。</p>
-  </div>` : ""}
-  <button class="primary" id="ef-save">${isNew ? "登録する" : "保存する"}</button>`;
-  renderQuestions();
-  document.getElementById("ef-back").onclick = () => { state.qdraft = null; showStaff(); };
-  document.getElementById("q-add").onclick = () => {
-    readQuestionsForm();
-    if (state.qdraft.length >= 10) { alertBox("質問は10問までです。"); return; }
-    state.qdraft.push({ text: "", scope: "世帯", type: "1つ選ぶ", options: [], required: false });
-    renderQuestions();
-  };
-  document.getElementById("ef-save").onclick = () => saveEvent(ev, r);
-  window.scrollTo(0, 0);
-}
-
-function renderQuestions() {
-  const box = document.getElementById("qlist");
-  if (!state.qdraft.length) { box.innerHTML = `<p class="muted">（質問はありません）</p>`; return; }
-  box.innerHTML = state.qdraft.map((q, i) => `<div class="qedit" data-i="${i}">
-    <h3>${i + 1}問目</h3>
-    <label>質問文<span class="req">必須</span></label><input class="qe-text" value="${esc(q.text)}" placeholder="例：駐車場を使いますか">
-    <label>誰が答えるか</label>
-    <select class="qe-scope">
-      <option value="世帯" ${q.scope === "世帯" ? "selected" : ""}>申込（世帯）ごとに1回</option>
-      <option value="1人ずつ" ${q.scope === "1人ずつ" ? "selected" : ""}>参加者1人ずつ</option>
-    </select>
-    <label>答え方</label>
-    <select class="qe-type">${["記入", "1つ選ぶ", "複数選ぶ"].map(t => `<option ${q.type === t ? "selected" : ""}>${t}</option>`).join("")}</select>
-    ${q.type === "記入" ? "" : `<label>選択肢（1行に1つ）</label><textarea class="qe-opts" placeholder="例：\n使う\n使わない">${esc((q.options || []).join("\n"))}</textarea>`}
-    <label class="choice"><input type="checkbox" class="qe-req" ${q.required ? "checked" : ""}>必ず答えてもらう</label>
-    <div class="row-buttons">
-      ${i > 0 ? `<button class="secondary qe-up">↑ 上へ</button>` : ""}
-      <button class="danger qe-del">この質問を削除</button>
-    </div>
-  </div>`).join("");
-  box.querySelectorAll(".qe-type").forEach(sel => sel.onchange = () => { readQuestionsForm(); renderQuestions(); });
-  box.querySelectorAll(".qe-up").forEach(b => b.onclick = () => {
-    readQuestionsForm();
-    const i = Number(b.closest(".qedit").dataset.i);
-    const q = state.qdraft.splice(i, 1)[0];
-    state.qdraft.splice(i - 1, 0, q);
-    renderQuestions();
+    box.appendChild(row);
   });
-  box.querySelectorAll(".qe-del").forEach(b => b.onclick = () => {
-    readQuestionsForm();
-    state.qdraft.splice(Number(b.closest(".qedit").dataset.i), 1);
-    renderQuestions();
-  });
+  $('prev').disabled = startDate <= today;
+  if (curDate && dayMap[curDate]) renderHours(); // 開いている日の表示を最新にする
 }
 
-function readQuestionsForm() {
-  document.querySelectorAll("#qlist .qedit").forEach(el => {
-    const q = state.qdraft[Number(el.dataset.i)];
-    q.text = el.querySelector(".qe-text").value.trim();
-    q.scope = el.querySelector(".qe-scope").value;
-    q.type = el.querySelector(".qe-type").value;
-    const opts = el.querySelector(".qe-opts");
-    if (opts) q.options = opts.value.split("\n").map(x => x.trim()).filter(Boolean);
-    q.required = el.querySelector(".qe-req").checked;
-  });
-}
-
-async function saveEvent(ev, r) {
-  readQuestionsForm();
-  const v = id => (document.getElementById(id) || {}).value || "";
-  const btn = document.getElementById("ef-save");
-  const notifyBox = document.getElementById("e-notify");
-  const body = {
-    dept: v("e-dept"), name: v("e-name"), date: v("e-date"), time: v("e-time"), place: v("e-place"),
-    detail: v("e-detail"), deadline: v("e-deadline"), questions: state.qdraft,
-    requireAddress: document.getElementById("e-req-address").checked,
-    requirePhone: document.getElementById("e-req-phone").checked,
-  };
-  btn.disabled = true;
+/** 前後の2週間（ログイン確認のいらない軽い読み込み） */
+async function moveWeeks(n) {
+  startDate = addDays(startDate, n * DAYS);
+  if (startDate < today) startDate = today;
+  closeDay();
+  setSync('読み込み中…');
   try {
-    if (!ev) {
-      await api("staffAddEvent", Object.assign(body, { capacity: v("e-cap") }));
-      state.qdraft = null;
-      showStaff("イベントを登録しました。参加者の画面に表示されます。");
+    renderCalendar(await getJson(`${GAS_URL}?action=availability&from=${startDate}&days=${DAYS}`));
+  } catch (e) {
+    showMsg('読み込めませんでした：' + e.message, true);
+  } finally {
+    setSync('');
+  }
+}
+
+// ---- 1日の時間選択 ----
+function openDay(date) {
+  clearMsg();
+  curDate = date;
+  sel = null;
+  document.querySelectorAll('.day').forEach((el) => el.classList.toggle('active', el.dataset.date === date));
+  $('day-title').textContent = label(date) + ' の予約';
+  $('dayview').classList.remove('hidden');
+  renderHours();
+  $('dayview').scrollIntoView({ behavior: 'smooth' });
+}
+
+function closeDay() {
+  curDate = null;
+  sel = null;
+  $('dayview').classList.add('hidden');
+  document.querySelectorAll('.day').forEach((el) => el.classList.remove('active'));
+}
+
+function renderHours() {
+  const hours = dayMap[curDate] || [];
+  const box = $('hours');
+  box.textContent = '';
+  hours.forEach((st, i) => {
+    const h = info.open + i;
+    const b = document.createElement('button');
+    b.textContent = `${hh(h)}〜${hh(h + 1)}`;
+    const small = document.createElement('small');
+    small.textContent = STATE_TEXT[st];
+    b.appendChild(small);
+    if (st === 'free') {
+      b.className = (sel && h >= sel.start && h < sel.end) ? 'sel' : 'free';
+      b.onclick = () => tapHour(h);
     } else {
-      const res = await api("staffUpdateEvent", Object.assign(body, { eventId: ev.id, notify: !!(notifyBox && notifyBox.checked) }));
-      state.qdraft = null;
-      let msg = "保存しました。";
-      if (res.changes.length) msg += `変わった項目：${res.changes.join("、")}。`;
-      if (notifyBox && notifyBox.checked) {
-        msg += res.changes.length
-          ? `${res.notified}件の申込者にLINEで知らせました。` + (res.phoned ? `LINE以外の${res.phoned}件は、電話連絡のお願いを担当者に送りました。` : "")
-          : "日時・場所などは変わっていないので、お知らせは送っていません。";
-      }
-      showStaff(msg);
-    }
-  } catch (e) {
-    showEventForm(ev, r, e);
-  }
-}
-
-async function changeStatus(eventId, status, btn) {
-  let reason = "";
-  if (status === "中止") {
-    reason = await dialog({
-      message: "中止の理由を入れてください。申込者へのお知らせに書きます（空欄でも構いません）。",
-      input: { placeholder: "例：雨天のため" },
-      okText: "次へ", cancelText: "やめる",
-    });
-    if (reason === null) return;
-    const ok = await confirmBox("中止にすると、申込者全員（キャンセル待ちの方を含む）にLINEでお知らせが届きます。元には戻せません。中止にしますか？", "中止にする", true);
-    if (!ok) return;
-  }
-  btn.disabled = true;
-  try {
-    const r = await api("staffSetEventStatus", { eventId, status, reason });
-    showStaff(status === "中止" ? `中止にしました。${r.notified}人の申込者にお知らせを送りました。` : `「${status}」にしました。`);
-  } catch (e) {
-    btn.disabled = false;
-    alertBox(e.message);
-  }
-}
-
-async function changeCapacity(btn) {
-  const current = btn.dataset.current;
-  const input = await dialog({
-    message: `新しい定員（人）を入れてください。\n今は${current ? current + "人" : "定員なし"}、参加決定は${btn.dataset.people}人です。\n空欄にすると定員なしになります。\n増やすと、キャンセル待ちの方が申し込んだ順に繰り上がり、LINEでお知らせが届きます。`,
-    input: { value: current, placeholder: "制限なしなら空欄", numeric: true },
-    okText: "変更する", cancelText: "やめる",
-  });
-  if (input === null) return;
-  btn.disabled = true;
-  try {
-    const r = await api("staffSetCapacity", { eventId: btn.dataset.cap, capacity: input });
-    showStaff(`定員を変更しました。${r.promoted ? `キャンセル待ちから${r.promoted}件（${r.promotedPeople}人）を繰り上げ、お知らせを送りました。` : ""}`);
-  } catch (e) {
-    btn.disabled = false;
-    alertBox(e.message);
-  }
-}
-
-async function showApplicants(eventId, notice) {
-  loading();
-  try {
-    const r = await api("staffApplicants", { eventId });
-    const active = r.applications.filter(a => a.status === "申込");
-    const waiting = r.applications.filter(a => a.status === "キャンセル待ち");
-    const people = active.reduce((n, a) => n + a.count, 0);
-    const allActive = [].concat(...active.map(a => a.participants));
-    const waitPeople = waiting.reduce((n, a) => n + a.count, 0);
-    let html = `<button class="link" id="back">← 担当者メニューに戻る</button>
-      ${notice ? `<div class="msg info">${esc(notice)}</div>` : ""}
-      <div class="card"><h2>${esc(r.event.name)}</h2>${eventInfo(r.event)}
-      <p class="total">参加決定 ${active.length}件・${people}人${people ? `（${kindsText(allActive)}）` : ""}${r.event.capacity ? ` / 定員${r.event.capacity}人` : ""}</p>
-      ${waiting.length ? `<p class="meta" style="color:var(--warn)">キャンセル待ち ${waiting.length}件・${waitPeople}人</p>` : ""}
-      ${(r.summary || []).map(line => `<p class="meta">集計　${esc(line)}</p>`).join("")}
-      <button class="secondary" id="to-roster">名簿（印刷用）を表示する</button>
-      ${r.event.canProxy ? `<button class="primary" id="to-proxy">＋ 紙・電話・窓口の申込を登録</button>` : ""}</div>`;
-    if (!r.applications.length) html += `<div class="card center muted">まだ申込はありません。</div>`;
-    r.applications.forEach(a => {
-      const canceled = a.status === "キャンセル";
-      let badge = "";
-      if (a.status === "キャンセル待ち") badge = `<span class="badge warn">${a.extra ? "追加分・" : ""}キャンセル待ち ${a.position}番目</span>`;
-      else if (canceled) badge = `<span class="badge off">取り消し</span>`;
-      if (a.proxy) badge += `<span class="badge off">${esc(a.route)}で受付</span>`;
-      const live = a.status === "申込" || a.status === "キャンセル待ち";
-      const buttons = a.proxy && live && r.event.canProxy
-        ? `<div class="row-buttons"><button class="secondary" data-pedit="${esc(a.id)}">変更</button>
-           <button class="danger" data-pcancel="${esc(a.id)}">取り消し</button></div>` : "";
-      html += `<div class="card"${canceled ? ' style="opacity:.55"' : ""}>
-        <h2>${esc(a.name)} 様${badge}</h2>
-        <table class="summary">
-          <tr><th>住所</th><td>${esc(a.address)}</td></tr>
-          <tr><th>電話番号</th><td>${a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : "（入力なし）"}</td></tr>
-          <tr><th>参加者</th><td>${a.participants.map(p => `${esc(p.name)}（${esc(p.kind)}）` +
-            (p.answersText ? `<br><span class="answers">　${esc(p.answersText)}</span>` : "")).join("<br>")}</td></tr>
-          <tr><th>人数</th><td>${a.count}人（${esc(a.breakdown)}）</td></tr>
-          ${a.answersText ? `<tr><th>回答</th><td>${esc(a.answersText)}</td></tr>` : ""}
-          ${a.note ? `<tr><th>備考</th><td style="white-space:pre-wrap">${esc(a.note)}</td></tr>` : ""}
-          <tr><th>受付</th><td>${esc(a.created)}　${esc(a.id)}${a.proxy && a.enteredBy ? `<br>入力：${esc(a.enteredBy)}` : ""}</td></tr>
-        </table>
-        ${buttons}
-      </div>`;
-    });
-    view.innerHTML = html;
-    document.getElementById("back").onclick = () => showStaff();
-    document.getElementById("to-roster").onclick = () => showRoster(r);
-    const toProxy = document.getElementById("to-proxy");
-    if (toProxy) toProxy.onclick = () => startProxy(r);
-    view.querySelectorAll("[data-pedit]").forEach(b => b.onclick = () =>
-      startProxyEdit(r, r.applications.find(a => a.id === b.dataset.pedit)));
-    view.querySelectorAll("[data-pcancel]").forEach(b => b.onclick = async () => {
-      const a = r.applications.find(x => x.id === b.dataset.pcancel);
-      if (!(await confirmBox(`${a.name} 様（${a.count}人）の申込を取り消します。よろしいですか？\n本人へのお知らせは届きません。`, "取り消す", true))) return;
+      b.className = 'busy';
       b.disabled = true;
-      try {
-        await api("staffCancel", { id: a.id });
-        showApplicants(eventId, `${a.name} 様の申込を取り消しました。`);
-      } catch (e) {
-        b.disabled = false;
-        alertBox(e.message);
-      }
-    });
-    window.scrollTo(0, 0);
-  } catch (e) {
-    view.innerHTML = errorBox(e);
+    }
+    box.appendChild(b);
+  });
+  if (sel) {
+    $('picked').textContent = `選択中：${hh(sel.start)}〜${hh(sel.end)}（${sel.end - sel.start}時間）`;
+    $('form').classList.remove('hidden');
+  } else {
+    $('picked').textContent = '';
+    $('form').classList.add('hidden');
   }
 }
 
-// ---------- 名簿（印刷用） ----------
-// 1人1行。同じ世帯の参加者は続けて並べ、代表者・住所・電話番号・備考は1回だけ書く
-function rosterRows(apps, withAns) {
-  let no = 1, html = "";
-  apps.forEach(a => {
-    const ps = a.participants.length ? a.participants : [{ name: a.name, kind: "" }];
-    const span = ps.length;
-    ps.forEach((p, i) => {
-      html += `<tr class="${i === 0 ? "group-start" : ""}">
-        <td class="no">${no++}</td><td class="name">${esc(p.name)}</td><td class="kind">${esc(p.kind)}</td>
-        ${withAns ? `<td>${esc(p.answersText || "")}</td>` : ""}<td class="check">□</td>
-        ${i === 0 ? `<td rowspan="${span}" class="name">${esc(a.name)}</td><td rowspan="${span}">${esc(a.address)}</td>
-          <td rowspan="${span}" style="white-space:nowrap">${esc(a.phone)}</td><td rowspan="${span}">${[a.proxy ? a.route + "受付" : "", a.extra ? "追加分" : "", a.answersText, a.note].filter(Boolean).map(esc).join("　")}</td>` : ""}
-      </tr>`;
-    });
+/**
+ * 1回目に押した時間が「開始」、2回目に押した時間が「最後の1時間」。
+ * 選択済みの範囲がある状態で押すと、そこから選び直しになる。
+ */
+function tapHour(h) {
+  const hours = dayMap[curDate];
+  const single = sel && sel.end - sel.start === 1;
+  if (single && h > sel.start) {
+    let ok = true;
+    for (let x = sel.start; x <= h; x++) if (hours[x - info.open] !== 'free') ok = false;
+    if (!ok) {
+      showMsg('途中に予約が入っている時間があるため、続けて選べません。', true);
+      sel = { start: h, end: h + 1 };
+    } else if (h + 1 - sel.start > info.maxHours) {
+      showMsg(`1回の利用は${info.maxHours}時間までです。`, true);
+      sel = { start: h, end: h + 1 };
+    } else {
+      clearMsg();
+      sel = { start: sel.start, end: h + 1 };
+    }
+  } else if (single && h === sel.start) {
+    sel = null; // 同じ時間をもう一度押したら選択解除
+  } else {
+    clearMsg();
+    sel = { start: h, end: h + 1 };
+  }
+  renderHours();
+}
+
+async function submit() {
+  if (!curDate || !sel) return;
+  if (!idToken) { showMsg('まだ準備中です。少し待ってからもう一度押してください。', true); return; }
+  const data = {
+    action: 'reserve',
+    date: curDate,
+    start: sel.start,
+    end: sel.end,
+    name: $('f-name').value.trim(),
+    purpose: $('f-purpose').value.trim(),
+    people: $('f-people').value,
+    phone: $('f-phone').value.trim(),
+    note: $('f-note').value.trim(),
+  };
+  if (!data.name || !data.purpose || !data.people || !data.phone) {
+    showMsg('氏名・用途・人数・電話番号を入力してください。', true);
+    return;
+  }
+  const btn = $('f-submit');
+  btn.disabled = true;
+  btn.textContent = '送信中…';
+  try {
+    const j = await post(data);
+    closeDay();
+    $('f-note').value = '';
+    applyState(j.state);
+    showMsg(`仮予約を受け付けました。\n予約番号：${j.id}\n${label(data.date)} ${hh(data.start)}〜${hh(data.end)}\n確定したら公式LINEでお知らせします。`);
+  } catch (e) {
+    showMsg(e.message, true);
+    sel = null;
+    refresh();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '仮予約する';
+  }
+}
+
+// ---- わたしの予約 ----
+function renderMine(list) {
+  const box = $('mine-list');
+  box.textContent = '';
+  if (!list.length) { box.textContent = '予約はありません。'; return; }
+  list.forEach((r) => {
+    const item = document.createElement('div');
+    item.className = 'mine-item';
+    const text = document.createElement('div');
+    text.textContent = `${label(r.date)} ${r.start}〜${r.end}　${r.purpose}`;
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (r.status === '確定' ? 'ok' : 'temp');
+    badge.textContent = r.status;
+    text.appendChild(badge);
+    const btn = document.createElement('button');
+    btn.textContent = '取り消す';
+    btn.onclick = () => cancelReservation(r.id, btn);
+    item.append(text, btn);
+    box.appendChild(item);
   });
-  return html;
 }
 
-function rosterTable(apps, withAns) {
-  if (!apps.length) return `<p class="muted">（なし）</p>`;
-  const cols = withAns
-    ? [["No", 4], ["氏名", 12], ["区分", 8], ["回答", 15], ["受付", 5], ["代表者", 11], ["住所", 17], ["電話番号", 11], ["備考", 17]]
-    : [["No", 5], ["氏名", 14], ["区分", 9], ["受付", 5], ["代表者", 13], ["住所", 23], ["電話番号", 13], ["備考", 18]];
-  return `<table class="roster">
-    <colgroup>${cols.map(([, w]) => `<col style="width:${w}%">`).join("")}</colgroup>
-    <thead><tr>${cols.map(([h]) => `<th>${h}</th>`).join("")}</tr></thead>
-    <tbody>${rosterRows(apps, withAns)}</tbody></table>`;
+async function cancelReservation(id, btn) {
+  if (!idToken) return;
+  // 1回目は確認表示、2回目で取り消し（誤操作防止）
+  if (btn.dataset.confirm !== '1') {
+    btn.dataset.confirm = '1';
+    btn.textContent = 'もう一度押すと取消';
+    setTimeout(() => { btn.dataset.confirm = ''; btn.textContent = '取り消す'; }, 4000);
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const j = await post({ action: 'cancel', id });
+    applyState(j.state);
+    showMsg('予約を取り消しました。');
+  } catch (e) {
+    showMsg(e.message, true);
+    btn.disabled = false;
+  }
 }
 
-function showRoster(r) {
-  const ev = r.event;
-  const active = r.applications.filter(a => a.status === "申込");
-  const waiting = r.applications.filter(a => a.status === "キャンセル待ち");
-  const people = active.reduce((n, a) => n + a.count, 0);
-  const allActive = [].concat(...active.map(a => a.participants));
-  const now = new Date();
-  const made = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const withAns = perQs(ev).length > 0;
-  const where = [ev.place ? `場所：${ev.place}` : "", ev.dept ? `担当：${ev.dept}` : ""].filter(Boolean).join("　");
-  view.innerHTML = `<div class="no-print">
-      <button class="link" id="back">← 申込者一覧に戻る</button>
-      <button class="primary" id="print">印刷する</button>
-      <p class="muted">LINEの中の画面では印刷できないことがあります。そのときは、パソコンでスプレッドシートを開き、「イベント」シートでこのイベントの行を選んで、メニュー「イベント申込」→「名簿シートを作る」から印刷してください。</p>
-    </div>
-    <div class="roster-wrap">
-      <div class="roster-head">
-        <h1>${esc(ev.name)} 参加者名簿</h1>
-        <p>開催日：${esc(ev.dateLabel)}${ev.time ? " " + esc(ev.time) : ""}　${esc(where)}</p>
-        <p>参加決定 ${active.length}世帯・${people}人（${kindsText(allActive)}）　作成：${made}</p>
-        ${(r.summary || []).map(line => `<p>集計　${esc(line)}</p>`).join("")}
-      </div>
-      ${rosterTable(active, withAns)}
-      ${waiting.length ? `<p class="roster-sub">キャンセル待ち（上から順番）</p>${rosterTable(waiting, withAns)}` : ""}
-    </div>`;
-  document.getElementById("back").onclick = () => showApplicants(ev.id);
-  document.getElementById("print").onclick = () => window.print();
-  window.scrollTo(0, 0);
+// ============================================================
+// 担当者メニュー
+// ============================================================
+function hourOptions(selEl, from, to, value) {
+  selEl.textContent = '';
+  for (let h = from; h <= to; h++) {
+    const o = document.createElement('option');
+    o.value = h;
+    o.textContent = hh(h);
+    if (h === value) o.selected = true;
+    selEl.appendChild(o);
+  }
 }
 
-// ---------- 起動 ----------
+function switchTab(name) {
+  ['pending', 'upcoming', 'add', 'print'].forEach((t) => {
+    $('tab-' + t).classList.toggle('on', t === name);
+    $('pane-' + t).classList.toggle('hidden', t !== name);
+  });
+}
+
+/** 担当者かどうかで、担当者メニューか「担当者の方はこちら」を出す */
+function renderStaffHeader(staff, fromCache) {
+  if (staff.isStaff) {
+    $('staff-name').textContent = `（${staff.name}さん）`;
+    $('staff').classList.remove('hidden');
+    $('staff-join').classList.add('hidden');
+    $('join-link').classList.add('hidden');
+  } else {
+    $('staff').classList.add('hidden');
+    staffData = null;
+    if (!fromCache && $('staff-join').classList.contains('hidden')) $('join-link').classList.remove('hidden');
+  }
+}
+
+function renderStaff(data) {
+  staffData = data;
+  $('pending-count').textContent = data.pending.length ? `(${data.pending.length})` : '';
+  renderStaffList($('pane-pending'), data.pending, '仮予約はありません。');
+  renderStaffList($('pane-upcoming'), data.upcoming, '今後の確定済み予約はありません。');
+  if (!$('a-start').options.length) {
+    hourOptions($('a-start'), data.open, data.close - 1, data.open);
+    hourOptions($('a-end'), data.open + 1, data.close, data.close);
+    $('a-date').value = today || todayStr();
+  }
+}
+
+function renderStaffList(box, list, emptyText) {
+  box.textContent = '';
+  if (!list.length) {
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = emptyText;
+    box.appendChild(p);
+    return;
+  }
+  list.forEach((r) => box.appendChild(staffCard(r)));
+}
+
+function staffCard(r) {
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  const when = document.createElement('div');
+  when.className = 'when';
+  when.textContent = `${label(r.date)} ${hh(r.start)}〜${hh(r.end)}`;
+  const route = document.createElement('span');
+  route.className = 'route';
+  route.textContent = r.route;
+  when.appendChild(route);
+
+  const who = document.createElement('div');
+  who.textContent = r.name + (r.purpose ? `　${r.purpose}` : '') + (r.people ? `　${r.people}人` : '');
+
+  const sub = document.createElement('div');
+  sub.className = 'sub';
+  if (r.phone) {
+    const a = document.createElement('a');
+    a.href = 'tel:' + r.phone;
+    a.textContent = '☎ ' + r.phone;
+    sub.appendChild(a);
+  }
+  if (r.created) sub.append(`　受付 ${r.created}`);
+  card.append(when, who, sub);
+  if (r.note) {
+    const note = document.createElement('div');
+    note.className = 'sub';
+    note.textContent = '備考：' + r.note;
+    card.appendChild(note);
+  }
+  if (r.memo) {
+    const memo = document.createElement('div');
+    memo.className = 'sub';
+    memo.textContent = 'メモ：' + r.memo;
+    card.appendChild(memo);
+  }
+
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  if (r.status === '仮予約') {
+    acts.append(
+      actionButton('確定', 'ok', () => setStatus(r.id, '確定')),
+      actionButton('お断り', 'ng', () => showReject(card, r)),
+    );
+  } else {
+    acts.append(actionButton('キャンセル', 'ng', () => setStatus(r.id, 'キャンセル')));
+  }
+  card.appendChild(acts);
+  return card;
+}
+
+/** 誤操作防止：1回目で確認表示、2回目で実行（お断りは理由入力へ進むので1回） */
+function actionButton(text, cls, fn) {
+  const b = document.createElement('button');
+  b.className = cls;
+  b.textContent = text;
+  b.onclick = async () => {
+    if (text !== 'お断り' && b.dataset.confirm !== '1') {
+      b.dataset.confirm = '1';
+      b.textContent = `もう一度押すと${text}`;
+      setTimeout(() => { b.dataset.confirm = ''; b.textContent = text; }, 4000);
+      return;
+    }
+    b.disabled = true;
+    try { await fn(); } finally { b.disabled = false; }
+  };
+  return b;
+}
+
+function showReject(card, r) {
+  if (card.querySelector('.reject')) return;
+  const box = document.createElement('div');
+  box.className = 'reject';
+  const input = document.createElement('input');
+  input.placeholder = 'お断りの理由（予約者に送られます。空欄可）';
+  input.maxLength = 100;
+  input.style.marginTop = '.4rem';
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  const back = document.createElement('button');
+  back.textContent = 'やめる';
+  back.onclick = () => box.remove();
+  const send = document.createElement('button');
+  send.className = 'ng';
+  send.textContent = 'お断りを送る';
+  send.onclick = async () => {
+    send.disabled = true;
+    try { await setStatus(r.id, 'お断り', input.value.trim()); } finally { send.disabled = false; }
+  };
+  acts.append(back, send);
+  box.append(input, acts);
+  card.appendChild(box);
+}
+
+async function setStatus(id, status, reason) {
+  try {
+    const j = await post({ action: 'staffSetStatus', id, status, reason: reason || '' });
+    applyState(j.state);
+    showMsg(`「${status}」にしました。${j.note || ''}`);
+  } catch (e) {
+    showMsg(e.message, true);
+  }
+}
+
+function updateAddForm() {
+  const closed = $('a-route').value === '休館';
+  $('a-detail').classList.toggle('hidden', closed);
+  if (closed && staffData) { // 休館は終日を初期値にする
+    $('a-start').value = staffData.open;
+    $('a-end').value = staffData.close;
+  }
+}
+
+async function addReservation() {
+  const data = {
+    action: 'staffAdd',
+    route: $('a-route').value,
+    date: $('a-date').value,
+    start: Number($('a-start').value),
+    end: Number($('a-end').value),
+    name: $('a-name').value.trim(),
+    purpose: $('a-purpose').value.trim(),
+    people: $('a-people').value,
+    phone: $('a-phone').value.trim(),
+    memo: $('a-memo').value.trim(),
+    note: $('a-note').value.trim(),
+  };
+  if (data.route !== '休館' && !data.name) { showMsg('氏名・団体名を入力してください。', true); return; }
+  if (data.start >= data.end) { showMsg('終了は開始より後の時刻にしてください。', true); return; }
+  const btn = $('a-submit');
+  btn.disabled = true;
+  try {
+    const j = await post(data);
+    applyState(j.state);
+    showMsg(`登録しました。予約番号：${j.id}\n${label(data.date)} ${hh(data.start)}〜${hh(data.end)}（${data.route}）`);
+    ['a-name', 'a-purpose', 'a-people', 'a-phone', 'a-memo', 'a-note'].forEach((id) => { $(id).value = ''; });
+  } catch (e) {
+    showMsg(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function joinStaff() {
+  const name = $('j-name').value.trim();
+  const code = $('j-code').value.trim();
+  if (!name || !code) { showMsg('氏名と合言葉を入力してください。', true); return; }
+  if (!idToken) return;
+  const btn = $('j-submit');
+  btn.disabled = true;
+  try {
+    const j = await post({ action: 'staffRegister', name, code });
+    $('j-code').value = '';
+    applyState(j.state);
+    showMsg('担当者として登録しました。新しい仮予約が入ると、公式LINEでお知らせが届きます。');
+  } catch (e) {
+    showMsg(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---- 予定表（PDF） ----
+let pdfUrl = null;
+
+function fillMonths() {
+  const selEl = $('p-month');
+  if (selEl.options.length) return;
+  const base = today || todayStr();
+  let y = Number(base.slice(0, 4));
+  let m = Number(base.slice(5, 7));
+  for (let i = 0; i < 3; i++) {
+    const o = document.createElement('option');
+    o.value = `${y}-${String(m).padStart(2, '0')}`;
+    o.textContent = `${y}年${m}月` + (i === 0 ? '（今月）' : i === 1 ? '（来月）' : '');
+    selEl.appendChild(o);
+    m++;
+    if (m > 12) { m = 1; y++; }
+  }
+}
+
+async function makePdf() {
+  const btn = $('p-submit');
+  btn.disabled = true;
+  btn.textContent = '作成中…';
+  $('p-result').classList.add('hidden');
+  try {
+    const j = await post({ action: 'staffSchedule', ym: $('p-month').value });
+    pdfUrl = j.url;
+    $('p-result').classList.remove('hidden');
+  } catch (e) {
+    showMsg(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'PDFを作る';
+  }
+}
+
+function openPdf() {
+  if (!pdfUrl) return;
+  // LINEの中ではなく、SafariやChromeで開くと印刷しやすい
+  if (window.liff && liff.isInClient()) liff.openWindow({ url: pdfUrl, external: true });
+  else window.open(pdfUrl, '_blank');
+}
+
+function setupEvents() {
+  document.querySelectorAll('.fs button').forEach((b) => { b.onclick = () => setFontSize(b.dataset.fs); });
+  setFontSize(currentFontSize());
+  $('prev').onclick = () => moveWeeks(-1);
+  $('next').onclick = () => moveWeeks(1);
+  $('day-close').onclick = closeDay;
+  $('f-submit').onclick = submit;
+  $('tab-print').onclick = () => { fillMonths(); switchTab('print'); };
+  $('p-submit').onclick = makePdf;
+  $('p-open').onclick = openPdf;
+  $('tab-pending').onclick = () => switchTab('pending');
+  $('tab-upcoming').onclick = () => switchTab('upcoming');
+  $('tab-add').onclick = () => switchTab('add');
+  $('a-route').onchange = updateAddForm;
+  $('a-submit').onclick = addReservation;
+  $('j-submit').onclick = joinStaff;
+  $('join-link').onclick = () => {
+    $('staff-join').classList.remove('hidden');
+    $('join-link').classList.add('hidden');
+    $('staff-join').scrollIntoView({ behavior: 'smooth' });
+  };
+}
+
+// ---- 起動 ----
 async function main() {
+  setupEvents();
+  startDate = todayStr();
+  today = startDate;
+
+  // 1. 前回の内容があれば、すぐに表示する
+  const cached = loadCache();
+  if (cached) {
+    applyState(cached, true);
+    setSync('前回の内容を表示しています。更新中…');
+  } else {
+    // 初めてのときは、ログインの準備と同時に空き状況だけ先に読み込む
+    setSync('読み込み中…');
+    getJson(`${GAS_URL}?action=availability&from=${startDate}&days=${DAYS}`)
+      .then((j) => { if (!gotFresh) renderCalendar(j); })
+      .catch(() => {});
+  }
+
+  // 2. LINEログインの準備ができたら、1回の通信で最新の内容をすべて受け取る
   try {
     await liff.init({ liffId: LIFF_ID });
-    if (!liff.isLoggedIn()) {
-      liff.login({ redirectUri: location.href });
-      return;
-    }
-    // 前回の一覧（7日以内）があれば先に出し、裏で最新を読み込む
-    const cached = loadCache("events", 7 * 86400000);
-    renderTabs();
-    if (cached) renderEvents({ events: cached }, "", true);
-    const me = await api("init"); // 担当者かどうか＋イベント一覧を1回で受け取る
-    setStaff(me);
-    state.last = me.last;
-    renderTabs();
-    if (state.tab === "events") renderEvents(me);
+    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    idToken = liff.getIDToken();
   } catch (e) {
-    renderTabs();
-    view.innerHTML = errorBox(e);
+    setSync('');
+    showMsg('起動できませんでした：' + e.message, true);
+    return;
   }
+  await refresh();
 }
 main();
 </script>
